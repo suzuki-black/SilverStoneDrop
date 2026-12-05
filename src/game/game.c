@@ -1,0 +1,891 @@
+/* game.c — ゲーム本体（ページ2、SEG_GAME）。物理・合体・描画・演出（指示書 6・9・10章）
+ *
+ * 座標は 8.8 の固定小数点で、単位はブロック（1 ブロック = 256、指示書 6.1）。
+ * 物理は位置ベース（Verlet）: 速さは「今の位置 − 前の位置」。重なりは位置を押し戻すだけで、速さは後からついてくる。
+ * 当たりの計算だけは 1/8 ブロック単位（距離の 2 乗が 16 ビットに収まる）で行い、平方根と逆数は表を引く。
+ */
+#include "../res/sys.h"
+#include "music.h"
+
+#define NMAX 64
+#define BOX_L 2     /* 箱の内側の左端（ブロック） */
+#define BOX_R 42    /* 箱の内側の右端（この列は壁） */
+#define DEAD_Y 10   /* デッドライン: 石の上端がこれより上 */
+#define FLOOR_Y 47  /* 床（この行は壁） */
+#define GRAV 9      /* 重力（8.8 / フレーム²） */
+#define VMAX 320    /* 速さの上限（8.8 / フレーム） */
+#define REST_TH 20  /* |vx|+|vy| がこれ未満なら「ほぼ止まっている」候補 */
+#define REST_N 15   /* その状態が続いたフレーム数で「ほぼ止まっている」へ（指示書 6.2） */
+#define OVER_N 150  /* デッドラインを越えたまま 2.5 秒でゲームオーバー */
+#define TARN_F 20   /* 止まっているあいだ、20 フレームごとにいぶしが 1% 進む（60% までおよそ 20 秒。docs/決定記録.md 2026-12-05） */
+#define HAMMER 12   /* NEXT・手持ちの金槌（st[] には入れない。docs/決定記録.md 2026-12-05） */
+#define HM_R (3 * 256) /* 金槌の半分の幅（6 ブロック） */
+#define COOL_N 30   /* 落としてから次の石が出るまで */
+#define NEXT_X 54   /* NEXT の石の中心 */
+#define NEXT_Y 15
+
+#define F_MERGED 1
+#define F_GRACE 2  /* 落としたばかりで、まだ何にも触れていない（デッドラインの判定から外す） */
+
+extern const u8 *const stone_gfx[11 * 8]; /* [段階][いぶし 4][位置の偶奇]（常駐部） */
+extern const u8 *const hammer_gfx[2];
+extern const u8 spr_pats[3 * 32];
+void field_clear(void); /* fast.s */
+
+/* 自動プレイ・計測（tools/test.tcl が書き換える・読む） */
+u8 g_auto, g_nodie;
+u16 g_perf_phys, g_perf_draw, g_frames, g_steps, g_perf_solve, g_perf_post;
+u8 g_nstones, g_nrest;
+u8 g_nomerge; /* 計測用: 1 なら合体させない（石を 64 個まで積む。tools/test.tcl の SSD_NOMERGE） */
+
+/* 物理の配列は固定番地（src/game/phys.inc と同じ。asm から速く引くため 256 境界にそろえてある） */
+#define sx ((s16 *)0xD000)   /* 今の位置 */
+#define sy ((s16 *)0xD080)
+#define qx ((s16 *)0xD100)   /* 前の位置 */
+#define qy ((s16 *)0xD180)
+#define st ((u8 *)0xD200)    /* 0 = 空き、1〜11 = 段階 */
+#define rest ((u8 *)0xD240)  /* 静かなフレームの数 */
+#define flg ((u8 *)0xD280)
+#define tarn ((u8 *)0xD2C0)  /* いぶしの度合い（0〜100%） */
+#define shk ((u8 *)0xD300)   /* 演出の揺れ（残りフレーム） */
+#define order ((u8 *)0xD340) /* 左端の順に並べた石の番号 */
+#define r8 ((u8 *)0xD400)    /* 段階ごとの半径（1/8 ブロック） */
+#define r88 ((s16 *)0xD410)  /* 段階ごとの半径（8.8） */
+#define WT(a, b) (((u8 *)0xD500)[(a) * 16 + (b)])
+#define tinv ((u16 *)0xD600)
+#define mcool ((u8 *)0xD780) /* 合体したばかりで、まだ合体させない残りフレーム */
+#define MERGE_COOL 10        /* 合体した石は 10 フレーム（約 0.17 秒）次の合体をしない（docs/決定記録.md 2026-12-05） */
+#define sqA ((u8 *)0xD800)
+#define sqB ((u8 *)0xDC00)
+#define F_TOUCH 8
+extern u8 nord, grp, g_nmerge, g_mlist[16]; /* phys.s */
+void solve(void);
+void phys_pre(void);
+void phys_post(void);
+extern u8 g_ntouch, g_nf;
+
+static u8 frame;
+static s16 hold_x;
+static u8 hold_st, next_st, cool, hold_n;
+static u8 danger, over, paused, hitstop, pcm_req, full_cnt, panel_cnt;
+static u16 shown_score;
+static u8 in_now, in_prev, in_edge, auto_tx, max_st;
+static u8 tarn_cnt, tarn_go;    /* いぶしを進めるフレームの数え */
+static u8 since_hm;              /* 前の金槌からの石の数 */
+u8 g_hm_on, g_hm_hits;          /* 落ちている金槌（tools/test.tcl も読む）、叩いた回数 */
+static s16 hm_x, hm_y, hm_vy;
+
+/* 演出のスプライト: 0 警告、1-2 得点 A、3-4 得点 B、5-7 キラキラ */
+static u8 pop_t[2], pop_x[2], pop_y[2], pop_big[2], pop_next;
+static u8 spk_t[3], spk_x[3], spk_y[3], spk_next;
+
+/* ------------------------------------------------------------------ 表 */
+static void init_tables(void)
+{
+    u16 v, k;
+    u8 s, t;
+    for (v = 0; v < 176; v++)
+        tinv[v] = v < 33 ? 65535 : (u16)(2097152UL / v); /* 32 / 距離（16 ビットの小数） */
+    k = 0;
+    for (v = 0; v < 1024; v++) {
+        while ((k + 1) * (k + 1) <= v)
+            k++;
+        sqA[v] = (u8)(v - k * k > k ? k + 1 : k);
+    }
+    k = 0;
+    for (v = 0; v < 1600; v++) {
+        u16 x = v * 16 + 8;
+        while ((k + 1) * (k + 1) <= x)
+            k++;
+        sqB[v] = (u8)(x - k * k > k ? k + 1 : k);
+    }
+    for (s = 1; s <= 11; s++) {
+        u8 d = stone_diam[s - 1];
+        r8[s] = d * 4;
+        r88[s] = d * 128;
+    }
+    for (s = 1; s <= 11; s++) {
+        for (t = 1; t <= 11; t++) {
+            u16 ma = (u16)stone_diam[s - 1] * stone_diam[s - 1];
+            u16 mb = (u16)stone_diam[t - 1] * stone_diam[t - 1];
+            u32 w = (u32)mb * 256 / (ma + mb); /* 重い相手ほど自分が大きく動く */
+            WT(s, t) = (u8)(w > 255 ? 255 : w);
+        }
+    }
+}
+
+static u8 rnd_stone(void)
+{
+    return (u8)(rnd8() % 5 + 1); /* 1〜5 段階目（指示書 7.1） */
+}
+
+/* ------------------------------------------------------------------ 描画 */
+/* 箱の中の石を描く。壁（文字の列 0・21）は毎フレーム描き直さないので、揺れても箱の内側に収める */
+static void draw_stone(u8 s, s16 x, s16 y, u8 v, s8 dx)
+{
+    s16 r = r88[s];
+    s16 bx = ((x - r + 128) >> 8) + dx;
+    s16 by = (y - r + 128) >> 8;
+    u8 d = stone_diam[s - 1];
+    if (bx < BOX_L)
+        bx = BOX_L;
+    if (bx > BOX_R - d)
+        bx = BOX_R - d;
+    if (by < 0)
+        by = 0;
+    if (by > FLOOR_Y - d)
+        by = FLOOR_Y - d;
+    bb_stone(stone_gfx[(s - 1) * 8 + v * 2 + (bx & 1)], POS(bx, by));
+}
+
+/* 金槌を描く（中心 x・y、8.8） */
+static void draw_hammer(s16 x, s16 y)
+{
+    s16 bx = (x - HM_R + 128) >> 8;
+    s16 by = (y - HM_R + 128) >> 8;
+    if (bx < BOX_L)
+        bx = BOX_L;
+    if (bx > BOX_R - 6)
+        bx = BOX_R - 6;
+    if (by < 0)
+        by = 0;
+    bb_stone(hammer_gfx[bx & 1], POS(bx, by));
+}
+
+/* いぶしの度合い → 見た目の段階（得点の倍率の段階とそろえる） */
+static u8 tarn_level(u8 t)
+{
+    return t < 30 ? 0 : t < 60 ? 1 : t < 90 ? 2 : 3;
+}
+
+static const u8 ring_pos[22] = {
+    53, 25, 58, 26, 61, 30, 62, 35, 60, 40, 56, 43, 50, 43, 46, 40, 44, 35, 45, 30, 48, 26,
+};
+
+/* パネル（NEXT と進化表）。変わったときだけ描き直し、次の 2 フレームは全体の差分を送る */
+static void panel_draw(void)
+{
+    u8 i;
+    g_pen = 0;
+    bb_rect(45, 6, 18, 41);
+    g_pen = 14;
+    bb_text(47, 7, "NEXT");
+    if (next_st == HAMMER) {
+        bb_stone(hammer_gfx[(NEXT_X - 3) & 1], POS(NEXT_X - 3, NEXT_Y - 3));
+    } else if (next_st) {
+        u8 d = stone_diam[next_st - 1];
+        u8 bx = NEXT_X - d / 2, by = NEXT_Y - d / 2;
+        bb_stone(stone_gfx[(next_st - 1) * 8 + (bx & 1)], POS(bx, by));
+    }
+    for (i = 0; i < 11; i++) {
+        if (i < max_st)
+            bb_icon(ring_pos[i * 2] - 1, ring_pos[i * 2 + 1] - 1, i);
+        else
+            bb_plot(POS(ring_pos[i * 2], ring_pos[i * 2 + 1]), 3); /* まだ作っていない段階は点だけ */
+    }
+    if (full_cnt < 2)
+        panel_cnt = 2;
+}
+
+/* 画面全体を作り直す（ゲームの始め）: 壁・パネルの枠 */
+static void field_init(void)
+{
+    bb_fill(0);
+    g_pen = 1;
+    bb_rect(BOX_L - 1, DEAD_Y - 1, 1, FLOOR_Y - DEAD_Y + 2);
+    bb_rect(BOX_R, DEAD_Y - 1, 1, FLOOR_Y - DEAD_Y + 2);
+    g_pen = 3;
+    bb_rect(44, 5, 20, 1);
+    bb_rect(44, 47, 20, 1);
+    bb_rect(44, 5, 1, 43);
+    bb_rect(63, 5, 1, 43);
+    full_cnt = 2;
+    panel_draw();
+    field_clear();
+}
+
+static void draw(void)
+{
+    u8 i;
+    field_clear();
+    if (hold_st) { /* 落とす位置の目安（点線） */
+        u8 x = (u8)(hold_x >> 8);
+        for (i = DEAD_Y + 1; i < FLOOR_Y; i += 3)
+            bb_plot(POS(x, i), 3);
+    }
+    for (i = 0; i < NMAX; i++) {
+        if (st[i]) {
+            s8 dx = 0;
+            if (shk[i])
+                dx = (shk[i] & 1) ? 1 : -1;
+            draw_stone(st[i], sx[i], sy[i], tarn_level(tarn[i]), dx);
+        }
+    }
+    if (hold_st == HAMMER)
+        draw_hammer(hold_x, DEAD_Y * 256 - HM_R);
+    else if (hold_st)
+        draw_stone(hold_st, hold_x, DEAD_Y * 256 - r88[hold_st], 0, 0);
+    if (g_hm_on)
+        draw_hammer(hm_x, hm_y);
+}
+
+/* ------------------------------------------------------------------ スプライト */
+static void pop_render(u8 slot, u16 val)
+{
+    static u8 pat[64];
+    static char s[5];
+    u8 n = 0, k, j, i, bits;
+    char tmp[5];
+    u8 t = 0;
+    for (k = 0; k < 64; k++)
+        pat[k] = 0;
+    s[n++] = '+';
+    do {
+        tmp[t++] = (char)('0' + val % 10);
+        val /= 10;
+    } while (val && t < 3);
+    while (t)
+        s[n++] = tmp[--t];
+    for (k = 0; k < n && k < 4; k++) {
+        const u8 *g = bfont + (s[k] - 0x20) * 5;
+        for (j = 0; j < 5; j++) {
+            bits = g[j];
+            for (i = 0; i < 3; i++) {
+                if (bits & (4 >> i)) {
+                    u8 px = k * 8 + i * 2, py = 3 + j * 2, a, b;
+                    for (a = 0; a < 2; a++) {
+                        u8 x = px + a;
+                        u8 idx = (x >> 4) * 32 + ((x >> 3) & 1) * 16;
+                        for (b = 0; b < 2; b++)
+                            pat[idx + py + b] |= 0x80 >> (x & 7);
+                    }
+                }
+            }
+        }
+    }
+    spr_pattern(3 + slot * 2, pat);
+    spr_pattern(4 + slot * 2, pat + 32);
+}
+
+static void fx_popup(s16 x, s16 y, u16 val, u8 big)
+{
+    u8 k = pop_next;
+    s16 px = (x >> 6) - 14, py = (y >> 6) - 8;
+    pop_next ^= 1;
+    if (px < 0)
+        px = 0;
+    if (px > 150)
+        px = 150;
+    if (py < 18)
+        py = 18;
+    pop_render(k, val);
+    pop_t[k] = 36;
+    pop_x[k] = (u8)px;
+    pop_y[k] = (u8)py;
+    pop_big[k] = big;
+}
+
+static void fx_sparkle(s16 x, s16 y, u8 n, u8 r)
+{
+    while (n--) {
+        u8 k = spk_next;
+        s16 px = (x >> 6) - 8 + (s16)(rnd8() % (r * 2 + 1)) - r;
+        s16 py = (y >> 6) - 8 + (s16)(rnd8() % (r * 2 + 1)) - r;
+        spk_next = (u8)(spk_next + 1) % 3;
+        if (px < 0)
+            px = 0;
+        if (py < 16)
+            py = 16;
+        spk_x[k] = (u8)px;
+        spk_y[k] = (u8)py;
+        spk_t[k] = 8 + n * 3;
+    }
+}
+
+static void spr_set(u8 k, u8 x, u8 y, u8 pat, u8 col)
+{
+    u8 *p = g_sat + k * 4;
+    p[0] = y - 1;
+    p[1] = x;
+    p[2] = pat * 4;
+    p[3] = col;
+}
+
+static void spr_update(void)
+{
+    u8 k;
+    spr_clear();
+    if (danger && (frame & 8))
+        spr_set(0, 150, 20, 2, 15);
+    for (k = 0; k < 2; k++) {
+        if (pop_t[k]) {
+            u8 c = 14;
+            if (pop_big[k])
+                c = (frame & 4) ? 15 : ((frame & 2) ? 4 : 14);
+            if (pop_t[k] > 8 || (frame & 2)) {
+                spr_set(1 + k * 2, pop_x[k], pop_y[k], 3 + k * 2, c);
+                spr_set(2 + k * 2, pop_x[k] + 16, pop_y[k], 4 + k * 2, c);
+            }
+            if (!paused) {
+                pop_t[k]--;
+                if ((pop_t[k] & 1) && pop_y[k] > 18)
+                    pop_y[k]--;
+            }
+        }
+    }
+    for (k = 0; k < 3; k++) {
+        if (spk_t[k]) {
+            if (spk_t[k] <= 10)
+                spr_set(5 + k, spk_x[k], spk_y[k], spk_t[k] > 4 ? 0 : 1, (spk_t[k] & 2) ? 4 : 11);
+            if (!paused)
+                spk_t[k]--;
+        }
+    }
+    spr_flush();
+}
+
+/* ------------------------------------------------------------------ 物理 */
+static u8 touching(u8 i, u8 j, u8 margin)
+{
+    s16 dx = (sx[j] - sx[i]) >> 5, dy = (sy[j] - sy[i]) >> 5;
+    u16 rs = r8[st[i]] + r8[st[j]] + margin;
+    if (dx < 0)
+        dx = -dx;
+    if (dy < 0)
+        dy = -dy;
+    if (dx >= rs || dy >= rs)
+        return 0;
+    return (u16)((u8)dx * (u8)dx) + (u16)((u8)dy * (u8)dy) < (u16)rs * rs;
+}
+
+/* 衝撃を伝える（指示書 6.3）: 起こした石から、触れている止まった石へ。伝えるたびに強さを半分に */
+static void wake_chain(u8 i, u8 s)
+{
+    u8 j;
+    rest[i] = 0;
+    if (s < 2)
+        return;
+    for (j = 0; j < NMAX; j++)
+        if (st[j] && j != i && rest[j] >= REST_N && touching(i, j, 8))
+            wake_chain(j, s >> 1);
+}
+
+/* 近くの石を起こして、見た目だけ揺らす（指示書 6.3・6.4） */
+static void wake_area(s16 x, s16 y, s16 rad, u8 shake)
+{
+    u8 j;
+    for (j = 0; j < NMAX; j++) {
+        if (!st[j])
+            continue;
+        {
+            s16 lim = rad + r88[st[j]];
+            s16 dx = sx[j] - x, dy = sy[j] - y;
+            if (dx < 0)
+                dx = -dx;
+            if (dy < 0)
+                dy = -dy;
+            if (dx < lim && dy < lim) {
+                if (rest[j] >= REST_N)
+                    wake_chain(j, 4);
+                rest[j] = 0;
+                if (shake && shk[j] < shake)
+                    shk[j] = shake;
+            }
+        }
+    }
+}
+
+static void landed(u8 i)
+{
+    flg[i] &= ~(F_GRACE | F_TOUCH);
+    wake_area(sx[i], sy[i], r88[st[i]] + 256, 1);
+}
+
+static void add_score(u8 v)
+{
+    u16 s = g_score + v;
+    g_score = s < g_score ? 65535 : s;
+}
+
+/* 合体の演出（指示書 6.5・9章）: ヒットストップ → 音 → 得点とキラキラ */
+static void fx_merge(u8 ns, s16 x, s16 y, u8 pts, u8 bonus)
+{
+    if (ns > max_st) {
+        max_st = ns;
+        panel_draw();
+    }
+    if (bonus) {
+        hitstop = 10;
+        pcm_req = PCM_ANVIL;
+        sfx_play(SFX_BONUS);
+        fx_popup(x, y, pts, 1);
+        fx_sparkle(x, y, 3, 30);
+        return;
+    }
+    fx_popup(x, y, pts, ns >= 9);
+    if (ns <= 4) {
+        hitstop = 1;
+        sfx_play(SFX_MERGE2 + ns - 2);
+        fx_sparkle(x, y, 2, (u8)(ns * 3));
+    } else if (ns <= 6) {
+        hitstop = 2;
+        sfx_play(SFX_HAMMER);
+        fx_sparkle(x, y, 3, (u8)(ns * 3));
+    } else {
+        hitstop = ns >= 9 ? 6 : 3;
+        pcm_req = ns == 11 ? PCM_BURNER : PCM_HAMMER;
+        fx_sparkle(x, y, 3, (u8)(ns * 2));
+    }
+}
+
+/* いぶしの倍率（docs/決定記録.md 2026-12-05）: ×1、×1.5、×2（いぶし銀）、×0.5（真っ黒） */
+static u8 tarn_pts(u8 pts, u8 t)
+{
+    switch (tarn_level(t)) {
+    case 1:
+        return pts + (pts >> 1);
+    case 2:
+        return pts * 2;
+    case 3:
+        return pts > 1 ? pts >> 1 : 1;
+    }
+    return pts;
+}
+
+static void merge(u8 i, u8 j)
+{
+    u8 s = st[i], pts;
+    u8 t = (u8)((tarn[i] + tarn[j]) >> 1); /* 新しい石のいぶしは 2 つの平均 */
+    s16 mx = (sx[i] + sx[j]) >> 1, my = (sy[i] + sy[j]) >> 1;
+    st[j] = 0;
+    if (s == 11) { /* 11 段階目どうし: 両方消えてボーナス（指示書 6.5） */
+        st[i] = 0;
+        pts = tarn_pts(stone_score[10], t);
+        add_score(pts);
+        fx_merge(11, mx, my, pts, 1);
+        wake_area(mx, my, 12 * 256, 2);
+        return;
+    }
+    s++;
+    st[i] = s;
+    sx[i] = qx[i] = mx;
+    sy[i] = qy[i] = my;
+    flg[i] = F_MERGED;
+    mcool[i] = MERGE_COOL; /* 連鎖を一段ずつ見せる */
+    rest[i] = 0;
+    tarn[i] = t;
+    shk[i] = 0;
+    pts = tarn_pts(stone_score[s - 1], t);
+    add_score(pts);
+    fx_merge(s, mx, my, pts, 0);
+    wake_area(mx, my, r88[s] + 4 * 256, s >= 5 ? 2 : 0);
+}
+
+static u8 idle(u8 i)
+{
+    return rest[i] >= REST_N && (i & 3) != grp;
+}
+
+/* asm の solve() が積んだ合体の候補を処理する */
+static void merges(void)
+{
+    u8 k;
+    for (k = 0; k < g_nmerge; k++) {
+        u8 i = g_mlist[k * 2], j = g_mlist[k * 2 + 1];
+        if (st[i] && st[i] == st[j])
+            merge(i, j);
+    }
+    g_nmerge = 0;
+}
+
+/* 1 フレームの物理（指示書 6章）。積分・当たり・壁・静止の判定は phys.s、合体と着地の後始末は C */
+static void physics(u8 nf)
+{
+    u8 k;
+    grp = frame & 3;
+    g_nf = nf;
+    phys_pre();
+    if (nf == 2)
+        phys_pre(); /* 30fps のとき: 積分を 2 回して、当たりは 1 回（指示書 9章「物理は 2 回分まとめて進める」） */
+    g_nmerge = 0;
+    {
+        u16 t0 = timer_now();
+        solve();
+        merges();
+        g_perf_solve = timer_now() - t0;
+    }
+    phys_post();
+    if (g_ntouch) {
+        for (k = 0; k < nord; k++) {
+            u8 i = order[k];
+            if (st[i] && (flg[i] & F_TOUCH))
+                landed(i);
+        }
+    }
+}
+
+/* デッドライン（止まっている石も対象。指示書 10章）といぶし */
+static void check(void)
+{
+    u8 i, any = 0;
+    for (i = 0; i < NMAX; i++) {
+        if (!st[i])
+            continue;
+        if (!(flg[i] & F_GRACE) && sy[i] - r88[st[i]] < DEAD_Y * 256)
+            any = 1;
+        if (tarn_go && rest[i] >= REST_N && tarn[i] < 100)
+            tarn[i]++; /* 止まっているあいだだけ進む。動いても戻らない */
+    }
+    if (any) {
+        if (danger < 255)
+            danger++;
+        if (danger == 1)
+            sfx_play(SFX_WARN);
+        if (danger >= OVER_N && !g_nodie)
+            over = 1;
+    } else {
+        danger = 0;
+    }
+}
+
+/* ------------------------------------------------------------------ 金槌 */
+/* 次に来るもの。石が 10 個以上あり、前の金槌から 10 個以上たっていたら、1/8 で金槌 */
+static u8 pick_next(void)
+{
+    if (g_nstones >= 10 && since_hm >= 10 && !(rnd8() & 7)) {
+        since_hm = 0;
+        return HAMMER;
+    }
+    if (since_hm < 255)
+        since_hm++;
+    return rnd_stone();
+}
+
+/* 金槌が石に当たった: 1 段階下げる（1 段階目は砕けて消える） */
+static void hammer_hit(u8 i)
+{
+    u8 s = st[i];
+    s16 x = sx[i], y = sy[i];
+    g_hm_on = 0;
+    g_hm_hits++;
+    if (s == 1) {
+        st[i] = 0;
+    } else {
+        st[i] = s - 1;
+        rest[i] = 0;
+        flg[i] &= F_GRACE;
+    }
+    hitstop = 3;
+    pcm_req = PCM_HAMMER;
+    sfx_play(SFX_HAMMER);
+    fx_sparkle(x, y, 3, 8);
+    wake_area(x, y, r88[s] + 2 * 256, 1);
+}
+
+/* 落ちている金槌を nf フレーム分進め、頭（下の 3 ブロック）が石に触れたら叩く */
+static void hammer_step(u8 nf)
+{
+    s16 hx, hy;
+    u8 i;
+    if (!g_hm_on)
+        return;
+    while (nf--) {
+        hm_vy += GRAV;
+        if (hm_vy > VMAX)
+            hm_vy = VMAX;
+        hm_y += hm_vy;
+    }
+    if (hm_y + HM_R >= FLOOR_Y * 256) { /* 床まで落ちた: 何もせず消える */
+        g_hm_on = 0;
+        return;
+    }
+    hx = hm_x;
+    hy = hm_y + HM_R / 2; /* 頭の中心 */
+    for (i = 0; i < NMAX; i++) {
+        s16 dx, dy;
+        u16 lim;
+        if (!st[i])
+            continue;
+        lim = r8[st[i]] + 12; /* 1/8 ブロック。頭の半径 1.5 ブロック */
+        dx = (sx[i] - hx) >> 5;
+        dy = (sy[i] - hy) >> 5;
+        if (dx < 0)
+            dx = -dx;
+        if (dy < 0)
+            dy = -dy;
+        if ((u16)dx >= lim || (u16)dy >= lim)
+            continue;
+        if ((u16)dx * (u16)dx + (u16)dy * (u16)dy < lim * lim) {
+            hammer_hit(i);
+            return;
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ 操作 */
+static void clamp_hold(void)
+{
+    s16 r = hold_st == HAMMER ? HM_R : r88[hold_st];
+    if (hold_x < BOX_L * 256 + r)
+        hold_x = BOX_L * 256 + r;
+    if (hold_x > BOX_R * 256 - r)
+        hold_x = BOX_R * 256 - r;
+}
+
+static void drop(void)
+{
+    u8 i;
+    if (hold_st == HAMMER) {
+        g_hm_on = 1;
+        hm_x = hold_x;
+        hm_y = DEAD_Y * 256 - HM_R;
+        hm_vy = 0;
+        hold_st = 0;
+        cool = COOL_N;
+        sfx_play(SFX_DROP);
+        return;
+    }
+    for (i = 0; i < NMAX; i++)
+        if (!st[i])
+            break;
+    if (i == NMAX)
+        return; /* 64 個で満杯（指示書 6.6） */
+    st[i] = hold_st;
+    sx[i] = qx[i] = hold_x;
+    sy[i] = qy[i] = DEAD_Y * 256 - r88[hold_st];
+    flg[i] = F_GRACE;
+    mcool[i] = 0;
+    rest[i] = 0;
+    tarn[i] = 0;
+    shk[i] = 0;
+    order[nord++] = i;
+    hold_st = 0;
+    cool = COOL_N;
+    sfx_play(SFX_DROP);
+}
+
+static void control(void)
+{
+    u8 in = in_now;
+    if (g_auto) {
+        in = 0;
+        if (hold_st) {
+            u8 hx = (u8)(hold_x >> 8);
+            if (hx + 1 < auto_tx)
+                in = IN_RIGHT;
+            else if (hx > auto_tx + 1)
+                in = IN_LEFT;
+            else if (!(rnd8() & 7))
+                in_edge |= IN_A;
+        }
+    }
+    if (cool && !--cool) {
+        hold_st = next_st;
+        next_st = pick_next();
+        auto_tx = (u8)(BOX_L + 2 + rnd8() % (BOX_R - BOX_L - 4));
+        clamp_hold();
+        panel_draw();
+    }
+    if (!hold_st)
+        return;
+    if (in & (IN_LEFT | IN_RIGHT)) {
+        s16 sp = hold_n > 10 ? 256 : 128;
+        if (hold_n < 255)
+            hold_n++;
+        if (in & IN_LEFT)
+            hold_x -= sp;
+        else
+            hold_x += sp;
+        clamp_hold();
+    } else {
+        hold_n = 0;
+    }
+    if (in_edge & IN_A)
+        drop();
+}
+
+/* nf フレーム分（1 か 2）進める */
+static void step(u8 nf)
+{
+    u16 t0 = timer_now();
+    frame++;
+    g_steps++;
+    control();
+    in_edge = 0;
+    if (nf == 2) {
+        frame++;
+        control();
+    }
+    physics(nf);
+    hammer_step(nf);
+    tarn_cnt += nf;
+    tarn_go = 0;
+    if (tarn_cnt >= TARN_F) {
+        tarn_cnt -= TARN_F;
+        tarn_go = 1;
+    }
+    {
+        u16 t1 = timer_now();
+        check();
+        g_perf_post = timer_now() - t1;
+    }
+    g_perf_phys = timer_now() - t0;
+}
+
+static void band_score(void)
+{
+    band_num(7, 0, g_score, 5);
+    shown_score = g_score;
+}
+
+static void band_init(void)
+{
+    band_text(0, 0, " SCORE 00000         HI 00000  ");
+    band_num(24, 0, g_rank[0], 5);
+}
+
+static void game_init(void)
+{
+    u8 i;
+    init_tables();
+    for (i = 0; i < NMAX; i++)
+        st[i] = 0;
+    nord = 0;
+    frame = 0;
+    danger = over = paused = hitstop = 0;
+    pcm_req = 0xFF;
+    g_score = 0;
+    max_st = 5;
+    hold_st = rnd_stone();
+    next_st = rnd_stone();
+    hold_x = (BOX_L + BOX_R) * 128;
+    cool = 0;
+    hold_n = 0;
+    pop_t[0] = pop_t[1] = 0;
+    spk_t[0] = spk_t[1] = spk_t[2] = 0;
+    auto_tx = 20;
+    g_hm_on = g_hm_hits = 0;
+    since_hm = 0;
+    tarn_cnt = tarn_go = 0;
+    g_frames = g_steps = 0;
+    for (i = 0; i < 3; i++)
+        spr_pattern(i, spr_pats + i * 32);
+    panel_cnt = 0;
+    field_init();
+    band_init();
+    band_score();
+    in_prev = 0xFF;
+}
+
+static void game_over_show(void)
+{
+    u8 i, t;
+    bgm_play(0);
+    sfx_play(SFX_OVER);
+    for (i = 0; i < NMAX; i++) /* 全部の石が黒ずむ */
+        if (st[i])
+            tarn[i] = 100;
+    g_hm_on = 0;
+    hold_st = 0;
+    danger = 0;
+    for (t = 0; t < 200; t++) {
+        wait_frame();
+        draw();
+        g_pen = 0;
+        bb_rect(4, 23, 36, 9);
+        g_pen = 15;
+        bb_text(6, 25, "GAME OVER");
+        present(0);
+        spr_update();
+        if (t == 40)
+            pcm_play(PCM_ANVIL);
+        in_now = input_read();
+        if (t > 70 && (in_now & IN_A) && !(in_prev & IN_A))
+            break;
+        in_prev = in_now;
+    }
+}
+
+void game_main(void)
+{
+    u8 n;
+    game_init();
+    bgm_play(1);
+    sfx_play(SFX_START);
+    wait_frame();
+    for (;;) {
+        n = wait_frame();
+        if (n > 2)
+            n = 2; /* 1 フレームに収まらないときは 30fps（物理は 2 回分まとめて進める。指示書 9章） */
+        in_now = input_read();
+        in_edge |= in_now & ~in_prev;
+        in_prev = in_now;
+        if (in_edge & IN_F1) { /* 一時停止（本体のポーズキーには頼らない） */
+            in_edge &= ~IN_F1;
+            paused ^= 1;
+            if (paused) {
+                g_snd_on = 0;
+                snd_silence();
+                band_text(14, 0, "PAUSE");
+            } else {
+                band_text(14, 0, "     ");
+                g_snd_on = 1;
+            }
+            sfx_play(SFX_PAUSE);
+        }
+        if (paused) {
+            if (in_edge & IN_ESC) {
+                paused = 0;
+                g_snd_on = 1;
+                band_text(14, 0, "     ");
+                over = 1;
+            }
+            in_edge = 0;
+        } else {
+            while (n) {
+                if (hitstop) {
+                    hitstop--;
+                    n--;
+                    continue;
+                }
+                step(n); /* 遅れているときは残りをまとめて 1 回で進める */
+                n = 0;
+            }
+        }
+        {
+            u16 t0 = timer_now();
+            draw();
+            g_perf_draw = timer_now() - t0;
+        }
+        present(full_cnt ? 2 : (panel_cnt ? 1 : 0));
+        if (full_cnt)
+            full_cnt--;
+        else if (panel_cnt)
+            panel_cnt--;
+        spr_update();
+        if (shown_score != g_score)
+            band_score();
+        g_frames++;
+        if (pcm_req != 0xFF) {
+            pcm_play(pcm_req);
+            pcm_req = 0xFF;
+            wait_frame(); /* 止まっていた間の時間は数えない */
+        }
+        if (over)
+            break;
+    }
+    game_over_show();
+    spr_clear();
+    spr_flush();
+    g_last_score = g_score;
+}
+
+void mod_main(void)
+{
+    game_main();
+}
+
+void mod_sub(void)
+{
+    game_main();
+}

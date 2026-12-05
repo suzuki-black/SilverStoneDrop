@@ -1,0 +1,739 @@
+; sys.s — 常駐部のアセンブラ（割り込み・VDP・裏画面・入力・FM 音源・PCM・乗算）
+;
+; 割り込みは BIOS の 0038h を通り、フック H.KEYI（走査線割込み）と H.TIMI（垂直帰線）で受ける（指示書 5.4・10章）。
+;   H.TIMI（垂直帰線）: 上の帯を SCREEN 1 にする。時計を進め、音のドライバを動かす。
+;   H.KEYI（走査線 SPLIT_LINE）: 下の帯を SCREEN 3 にする。表示するパターンジェネレータ（R#4）もここで決める。
+; BIOS は H.KEYI を呼ぶ前にレジスタを全部積むので、フックの中ではどのレジスタを使ってもよい。
+;
+; VRAM への転送は 16 バイトごとに「DI → 番地を書く → 16 バイト → EI」とする。割り込みの中で VDP のレジスタを
+; 書くと、ポート 99h の 1 バイト目が書き込み先の番地の下位にも入る（TMS9918 系の性質）。転送の途中で割り込みが
+; 入っても、次の 16 バイトでは番地を書き直すので、ずれは残らない。割り込みを待たせるのは 16 バイトの間だけ。
+
+	.module	sys
+	.r800
+	.include "mem.inc"
+	.include "vdp.inc"
+
+H_KEYI	= 0xFD9A
+H_TIMI	= 0xFD9F
+
+_backbuf	== 0xC100		; 裏画面 1536 バイト（VRAM のパターンジェネレータと同じ並び）
+
+	.globl	_snd_tick
+
+	.macro	VREG	val, reg
+	ld	a, val
+	out	(0x99), a
+	ld	a, #0x80 + reg
+	out	(0x99), a
+	.endm
+
+	.area	_DATA
+_g_tick::	.ds	2	; 垂直帰線ごとに +1
+_g_front::	.ds	1	; 下の帯で表示しているパターンジェネレータ（R#4 = 0 / 1）
+_g_flip_req::	.ds	1	; 1 = 次の分割で g_flip_to を表示する
+_g_flip_to::	.ds	1
+_g_snd_on::	.ds	1	; 1 = 割り込みで音のドライバを動かす
+_g_pen::	.ds	1	; bb_rect・bb_text の色
+_g_len::	.ds	2	; vram_write・vram_fill の長さ
+_g_vdp_us::	.ds	2	; 直前の present にかかった時間（システムタイマのカウント、1 = 3.911µs）
+last_tick:	.ds	2
+pr_vadj:	.ds	1
+pr_sdh:		.ds	1
+pr_ncol:	.ds	1
+st_cb8:		.ds	1
+st_y0:		.ds	1
+pl_due:		.ds	1
+
+	.area	_CODE
+
+; ---------------------------------------------------------------------------
+; void sys_install(void) — フックを書く（割り込みは止めたまま戻る）
+; ---------------------------------------------------------------------------
+_sys_install::
+	di
+	ld	a, #0xC3
+	ld	(H_KEYI), a
+	ld	(H_TIMI), a
+	ld	hl, #hkeyi
+	ld	(H_KEYI + 1), hl
+	ld	hl, #htimi
+	ld	(H_TIMI + 1), hl
+	ld	a, #0xC9
+	ld	(H_KEYI + 3), a
+	ld	(H_KEYI + 4), a
+	ld	(H_TIMI + 3), a
+	ld	(H_TIMI + 4), a
+	ret
+
+; 走査線割込み: S#1 の FH を見て、立っていれば水平帰線を待って SCREEN 3 にする
+hkeyi:
+	VREG	#1, 15
+	in	a, (0x99)
+	rrca
+	jr	nc, 9$
+	ld	a, (_g_flip_req)
+	or	a, a
+	jr	z, 1$
+	ld	a, (_g_flip_to)
+	ld	(_g_front), a
+	xor	a, a
+	ld	(_g_flip_req), a
+1$:
+	VREG	#2, 15
+	ld	a, (_g_front)
+	ld	b, a
+2$:
+	in	a, (0x99)		; S#2 の HR（水平帰線中）を待つ
+	and	a, #0x20
+	jr	z, 2$
+	ld	a, b
+	out	(0x99), a
+	ld	a, #0x84
+	out	(0x99), a
+	VREG	#R2_MC, 2
+	VREG	#R1_MC, 1
+9$:
+	VREG	#0, 15
+	ret
+
+; 垂直帰線: 上の帯を SCREEN 1 にする（表示の外なので順番は問わない）
+htimi:
+	VREG	#R1_TXT, 1
+	VREG	#R2_TXT, 2
+	VREG	#R4_TXT, 4
+	ld	hl, (_g_tick)
+	inc	hl
+	ld	(_g_tick), hl
+	ld	a, (_g_snd_on)
+	or	a, a
+	ret	z
+	jp	_snd_tick
+
+; ---------------------------------------------------------------------------
+; void vdp_regs_init(void) — 分割に使うレジスタを書いて割り込みを許す
+; ---------------------------------------------------------------------------
+_vdp_split_on::
+	di
+	VREG	#SPLIT_LINE, 19
+	VREG	#R0_VAL, 0
+	VREG	#R1_TXT, 1
+	ei
+	ret
+
+; void vdp_reg(u8 reg, u8 val)  A = reg, L = val
+_vdp_reg::
+	ld	h, a
+	di
+	ld	a, l
+	out	(0x99), a
+	ld	a, h
+	or	a, #0x80
+	out	(0x99), a
+	ei
+	ret
+
+; u8 wait_frame(void) — 垂直帰線を待つ。前に呼んでから進んだティック数を返す
+_wait_frame::
+	ei
+1$:
+	ld	hl, (_g_tick)
+	ld	de, (last_tick)
+	or	a, a
+	sbc	hl, de
+	jr	nz, 2$
+	halt
+	jr	1$
+2$:
+	ld	de, (_g_tick)
+	ld	(last_tick), de
+	ld	a, h
+	or	a, a
+	ld	a, l
+	ret	z
+	ld	a, #0xFF
+	ret
+
+; ---------------------------------------------------------------------------
+; void vram_write(u16 vaddr, const u8 *src)  HL = vaddr, DE = src, 長さ = g_len
+; ---------------------------------------------------------------------------
+_vram_write::
+	ex	de, hl			; HL = src, DE = vaddr
+	ld	bc, (_g_len)
+1$:
+	ld	a, b
+	or	a, c
+	ret	z
+	ld	a, b
+	or	a, a
+	jr	nz, 2$
+	ld	a, c
+	cp	a, #16
+	jr	c, 3$
+2$:
+	ld	a, #16
+3$:
+	push	bc
+	ld	b, a
+	di
+	ld	a, e
+	out	(0x99), a
+	ld	a, d
+	and	a, #0x3F
+	or	a, #0x40
+	out	(0x99), a
+	ld	a, b
+	ld	c, #0x98
+	otir
+	ei
+	pop	bc
+	; DE += 件数、BC -= 件数
+	push	hl
+	ld	l, a
+	ld	h, #0
+	ex	de, hl
+	add	hl, de
+	ex	de, hl			; DE = vaddr + n
+	ld	a, c
+	sub	a, l
+	ld	c, a
+	ld	a, b
+	sbc	a, #0
+	ld	b, a
+	pop	hl
+	jr	1$
+
+; void vram_fill(u16 vaddr, u16 val)  HL = vaddr, E = 値、長さ = g_len
+_vram_fill::
+	ld	bc, (_g_len)
+1$:
+	ld	a, b
+	or	a, c
+	ret	z
+	di
+	ld	a, l
+	out	(0x99), a
+	ld	a, h
+	and	a, #0x3F
+	or	a, #0x40
+	out	(0x99), a
+	ld	a, e
+	out	(0x98), a
+	ei
+	inc	hl
+	dec	bc
+	jr	1$
+
+; ---------------------------------------------------------------------------
+; void present(u8 mode) — 裏画面を、表示していない側のパターンジェネレータへ送り、次の分割で表示させる（指示書 5.3）
+;   turbo R では VDP の I/O に自動でウェイトが入り、1 バイトに約 9µs かかる（openMSX で実測。1536 バイトで約 14ms）。
+;   そこで面ごとに「前に送った内容」（影、SHADOW_A / SHADOW_B）を覚えておき、変わった文字（8 バイト）だけを送る。
+;   mode 0: 文字の列 0〜21（プレイフィールド）だけ比べる / 1: 全部比べる / 2: 全部送る（影も作り直す）
+;   前に頼んだ切り替えがまだなら、それが済むまで待つ（表示中の面に書かないため）。
+; ---------------------------------------------------------------------------
+_present::
+	ld	c, a
+1$:
+	ld	a, (_g_flip_req)
+	or	a, a
+	jr	z, 2$
+	ei
+	halt
+	jr	1$
+2$:
+	push	bc
+	call	timer_raw
+	ld	(_g_vdp_us), de
+	pop	bc
+	ld	a, (_g_front)
+	xor	a, #1
+	ld	(_g_flip_to), a
+	ld	b, a
+	add	a, a
+	add	a, a
+	add	a, a
+	sub	a, #BB_HI
+	ld	(pr_vadj), a		; VRAM 番地の上位 = 裏画面の番地の上位 + pr_vadj
+	ld	a, b
+	or	a, a
+	ld	a, #(SHADOW_A - 0xC100) >> 8
+	jr	z, 3$
+	ld	a, #(SHADOW_B - 0xC100) >> 8
+3$:
+	ld	(pr_sdh), a		; 影の番地の上位 = 裏画面の番地の上位 + pr_sdh
+	ld	a, c
+	cp	a, #2
+	jp	z, pr_full
+	or	a, a
+	ld	a, #22
+	jr	z, 4$
+	ld	a, #32
+4$:
+	ld	(pr_ncol), a
+	ld	hl, #_backbuf
+	ld	b, #6
+pr_band:
+	push	bc
+	push	hl
+	ld	a, (pr_ncol)
+	ld	c, a
+pr_char:
+	ld	a, (pr_sdh)
+	add	a, h
+	ld	d, a
+	ld	e, l
+	ld	b, #8
+	push	hl
+5$:
+	ld	a, (de)
+	cp	a, (hl)
+	jr	nz, pr_diff
+	inc	hl
+	inc	de
+	djnz	5$
+	pop	hl
+	ld	de, #8
+	add	hl, de
+	jr	pr_cnext
+pr_diff:
+	pop	hl			; HL = 文字の先頭
+	push	bc
+	di
+	ld	a, l
+	out	(0x99), a
+	ld	a, (pr_vadj)
+	add	a, h
+	or	a, #0x40
+	out	(0x99), a
+	ld	bc, #0x0898
+	otir
+	ei
+	ld	de, #-8
+	add	hl, de
+	ld	a, (pr_sdh)
+	add	a, h
+	ld	d, a
+	ld	e, l
+	ld	bc, #8
+	ldir				; 影へ写す（HL は次の文字へ）
+	pop	bc
+pr_cnext:
+	dec	c
+	jr	nz, pr_char
+	pop	hl
+	inc	h
+	pop	bc
+	djnz	pr_band
+	jr	pr_done
+pr_full:
+	ld	hl, #_backbuf
+	ld	a, (pr_vadj)
+	add	a, #BB_HI
+	ld	d, a
+	ld	e, #0
+	ld	a, #96			; 16 バイト × 96 = 1536
+	call	xfer16
+	ld	hl, #_backbuf
+	ld	a, (pr_sdh)
+	add	a, h
+	ld	d, a
+	ld	e, l
+	ld	bc, #1536
+	ldir
+pr_done:
+	ld	a, #1
+	ld	(_g_flip_req), a
+	call	timer_raw
+	ld	hl, (_g_vdp_us)
+	ex	de, hl
+	or	a, a
+	sbc	hl, de
+	ld	(_g_vdp_us), hl
+	ret
+
+; HL = 元、DE = VRAM 番地、A = 16 バイトの塊の数
+xfer16:
+	push	af
+	di
+	ld	a, e
+	out	(0x99), a
+	ld	a, d
+	or	a, #0x40
+	out	(0x99), a
+	ld	bc, #0x1098
+	otir
+	ei
+	ld	a, e
+	add	a, #16
+	ld	e, a
+	jr	nc, 1$
+	inc	d
+1$:
+	pop	af
+	dec	a
+	jr	nz, xfer16
+	ret
+
+; ---------------------------------------------------------------------------
+; 裏画面への描画
+;   ブロック (x, y) の番地 = 0xC100 + (y >> 3) * 256 + (x >> 1) * 8 + (y & 7)、x が偶数なら上位 4 ビット
+; ---------------------------------------------------------------------------
+; void bb_fill(u8 v)  A = 値（1536 バイト全部）
+_bb_fill::
+	ld	hl, #_backbuf
+	ld	(hl), a
+	ld	de, #_backbuf + 1
+	ld	bc, #1535
+	ldir
+	ret
+
+; void bb_copy(const u8 *src)  HL = src（1536 バイト）
+_bb_copy::
+	ld	de, #_backbuf
+	ld	bc, #1536
+	ldir
+	ret
+
+; void bb_plot(u16 pos, u16 col)  HL = x | y << 8、E = 色
+_bb_plot::
+	ld	a, h
+	rrca
+	rrca
+	rrca
+	and	a, #0x1F
+	add	a, #BB_HI
+	ld	b, a
+	ld	a, l
+	and	a, #0xFE
+	add	a, a
+	add	a, a
+	ld	c, a
+	ld	a, h
+	and	a, #7
+	or	a, c
+	ld	c, a
+	bit	0, l
+	jr	nz, 1$
+	ld	a, e
+	add	a, a
+	add	a, a
+	add	a, a
+	add	a, a
+	ld	e, a
+	ld	a, (bc)
+	and	a, #0x0F
+	or	a, e
+	ld	(bc), a
+	ret
+1$:
+	ld	a, (bc)
+	and	a, #0xF0
+	or	a, e
+	ld	(bc), a
+	ret
+
+; void bb_stone(const u8 *gfx, u16 pos)  HL = 絵（tools/gen_gfx.py の形）、DE = x | y << 8（絵の左上）
+;   絵は x の偶奇に合った方を呼ぶ側が選ぶ。列ごとに上から下へ書く
+_bb_stone::
+	ld	a, e
+	and	a, #0xFE
+	add	a, a
+	add	a, a
+	ld	(st_cb8), a
+	ld	a, d
+	ld	(st_y0), a
+	ld	b, (hl)
+	inc	hl
+1$:
+	push	bc
+	ld	a, (st_y0)
+	add	a, (hl)
+	inc	hl
+	ld	b, a			; B = y
+	ld	c, (hl)			; C = 行数
+	inc	hl
+	ld	a, c
+	or	a, a
+	jr	z, 5$
+	ld	a, b
+	rrca
+	rrca
+	rrca
+	and	a, #0x1F
+	add	a, #BB_HI
+	ld	d, a
+	ld	a, b
+	and	a, #7
+	ld	e, a
+	ld	a, (st_cb8)
+	add	a, e
+	ld	e, a
+2$:
+	ld	a, (de)
+	and	a, (hl)
+	inc	hl
+	or	a, (hl)
+	inc	hl
+	ld	(de), a
+	inc	b
+	ld	a, b
+	and	a, #7
+	jr	z, 3$
+	inc	e
+	dec	c
+	jr	nz, 2$
+	jr	5$
+3$:
+	ld	a, e
+	sub	a, #7
+	ld	e, a
+	inc	d
+	dec	c
+	jr	nz, 2$
+5$:
+	ld	a, (st_cb8)
+	add	a, #8
+	ld	(st_cb8), a
+	pop	bc
+	djnz	1$
+	ret
+
+; ---------------------------------------------------------------------------
+; u8 input_read(void)
+;   bit0 上 / 1 下 / 2 左 / 3 右 / 4 A（スペース・トリガ A） / 5 B（トリガ B・M キー） / 6 F1 / 7 ESC。1 = 押下
+; ---------------------------------------------------------------------------
+_input_read::
+	di
+	in	a, (0xAA)
+	and	a, #0xF0
+	or	a, #8
+	out	(0xAA), a
+	in	a, (0xA9)
+	cpl
+	ld	e, a			; 行8: bit0 SPACE / 4 左 / 5 上 / 6 下 / 7 右
+	in	a, (0xAA)
+	and	a, #0xF0
+	or	a, #6
+	out	(0xAA), a
+	in	a, (0xA9)
+	cpl
+	ld	d, a			; 行6: bit5 F1
+	in	a, (0xAA)
+	and	a, #0xF0
+	or	a, #7
+	out	(0xAA), a
+	in	a, (0xA9)
+	cpl
+	ld	c, a			; 行7: bit2 ESC
+	in	a, (0xAA)
+	and	a, #0xF0
+	or	a, #4
+	out	(0xAA), a
+	in	a, (0xA9)
+	cpl
+	ld	h, a			; 行4: bit2 M
+	ld	a, #15			; ジョイスティック ポート1
+	out	(0xA0), a
+	in	a, (0xA2)
+	and	a, #0xBF
+	or	a, #0x03
+	out	(0xA1), a
+	ld	a, #14
+	out	(0xA0), a
+	in	a, (0xA2)
+	cpl
+	and	a, #0x3F
+	ld	b, a
+	ei
+	bit	5, e
+	jr	z, 1$
+	set	0, b
+1$:
+	bit	6, e
+	jr	z, 2$
+	set	1, b
+2$:
+	bit	4, e
+	jr	z, 3$
+	set	2, b
+3$:
+	bit	7, e
+	jr	z, 4$
+	set	3, b
+4$:
+	bit	0, e
+	jr	z, 5$
+	set	4, b
+5$:
+	bit	2, h
+	jr	z, 6$
+	set	5, b
+6$:
+	bit	5, d
+	jr	z, 7$
+	set	6, b
+7$:
+	bit	2, c
+	jr	z, 8$
+	set	7, b
+8$:
+	ld	a, b
+	ret
+
+; ---------------------------------------------------------------------------
+; void fm_write(u8 reg, u8 val)  A = reg, L = val
+;   YM2413 は番地の後 12 クロック（3.4µs）、値の後 84 クロック（23.5µs）待つ必要がある（3.58MHz のクロックで）。
+;   R800 はそれより速く書けてしまうので、システムタイマ（E6h、3.911µs/カウント）で待つ（指示書 8.1）。
+;   番地の後: カウントが 2 進むまで（3.9µs 以上）。値の後: 8 進むまで（27µs 以上）
+; ---------------------------------------------------------------------------
+_fm_write::
+	out	(0x7C), a
+	in	a, (0xE6)
+	ld	h, a
+1$:
+	in	a, (0xE6)
+	sub	a, h
+	cp	a, #2
+	jr	c, 1$
+	ld	a, l
+	out	(0x7D), a
+	in	a, (0xE6)
+	ld	h, a
+2$:
+	in	a, (0xE6)
+	sub	a, h
+	cp	a, #8
+	jr	c, 2$
+	ret
+
+; u16 timer_now(void) — システムタイマ（E6h/E7h）
+_timer_now::
+timer_raw:
+	in	a, (0xE6)
+	ld	e, a
+	in	a, (0xE7)
+	ld	d, a
+	in	a, (0xE6)
+	cp	a, e
+	ret	nc
+	ld	e, a
+	in	a, (0xE7)
+	ld	d, a
+	ret
+
+; u16 mulhi(u16 a, u16 b) — (a * b) >> 16。R800 の MULUW
+_mulhi::
+	ld	b, d
+	ld	c, e
+	multuw	hl, bc
+	ret				; DE = 上位 16 ビット
+
+; ---------------------------------------------------------------------------
+; void seg2(u8 seg) — ページ2 のセグメントを切り替える（番号は V_SEG2 に覚える）
+; ---------------------------------------------------------------------------
+_seg2::
+	ld	(V_SEG2), a
+	out	(0xFE), a
+	ret
+
+; ---------------------------------------------------------------------------
+; void pcm_play(u8 id) — PCM を鳴らす（終わるまで戻らない。指示書 8.2）
+;   PCM のセグメントの先頭: id ごとに (番地 2 バイト, 長さ 2 バイト)。8 ビット符号なし、約 8kHz（32 カウントごと）。
+;   鳴らしている間は割り込みを止めるので、画面の分割は自分で行う:
+;     S#1 の FH（走査線 SPLIT_LINE）→ 下の帯を SCREEN 3 に、S#2 の VR が立ったら → 上の帯を SCREEN 1 に。
+;   時計（g_tick）と BGM はこの間止まる（ヒットストップの間だけ鳴らす前提）。
+; ---------------------------------------------------------------------------
+_pcm_play::
+	ld	e, a
+	di
+	ld	a, #SEG_PCM
+	out	(0xFE), a
+	ld	l, e
+	ld	h, #0
+	add	hl, hl
+	add	hl, hl
+	add	hl, hl			; 1 つ 8 バイト（tools/gen_pcm.py）
+	ld	bc, #0x8000
+	add	hl, bc
+	ld	e, (hl)
+	inc	hl
+	ld	d, (hl)
+	inc	hl
+	ld	c, (hl)
+	inc	hl
+	ld	b, (hl)
+	inc	hl
+	ld	a, (hl)
+	add	a, #SEG_PCM
+	out	(0xFE), a		; 音の入っているセグメント
+	ex	de, hl			; HL = サンプル、BC = 長さ
+	ld	a, #0x03
+	out	(0xA5), a
+	VREG	#2, 15
+	in	a, (0x99)
+	and	a, #0x40
+	ld	d, a			; D = VR の前の値
+	in	a, (0xE6)
+	ld	(pl_due), a
+pl_loop:
+	VREG	#1, 15
+	in	a, (0x99)
+	rrca
+	call	c, pl_to_mc
+	VREG	#2, 15
+	in	a, (0x99)
+	and	a, #0x40
+	cp	a, d
+	jr	z, 1$
+	ld	d, a
+	or	a, a
+	call	nz, pl_to_txt
+1$:
+	in	a, (0xE6)
+	ld	e, a
+	ld	a, (pl_due)
+	sub	a, e
+	jp	p, pl_loop		; まだ（due - now >= 0。ちょうどの時は次の周で出す）
+	ld	a, (hl)
+	out	(0xA4), a
+	inc	hl
+	ld	a, (pl_due)
+	add	a, #32
+	ld	(pl_due), a
+	dec	bc
+	ld	a, b
+	or	a, c
+	jp	nz, pl_loop
+	ld	a, #0x80
+	out	(0xA4), a
+	VREG	#1, 15			; たまった割り込みの印を落とす
+	in	a, (0x99)
+	VREG	#0, 15
+	in	a, (0x99)
+	ld	a, (V_SEG2)
+	out	(0xFE), a
+	ei
+	ret
+
+pl_to_mc:
+	ld	a, (_g_flip_req)
+	or	a, a
+	jr	z, 1$
+	ld	a, (_g_flip_to)
+	ld	(_g_front), a
+	xor	a, a
+	ld	(_g_flip_req), a
+1$:
+	ld	a, (_g_front)
+	out	(0x99), a
+	ld	a, #0x84
+	out	(0x99), a
+	VREG	#R2_MC, 2
+	VREG	#R1_MC, 1
+	ret
+
+pl_to_txt:
+	VREG	#R1_TXT, 1
+	VREG	#R2_TXT, 2
+	VREG	#R4_TXT, 4
+	ret
