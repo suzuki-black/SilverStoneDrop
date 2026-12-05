@@ -640,7 +640,15 @@ static void drop(void)
     rest[i] = 0;
     tarn[i] = 0;
     shk[i] = 0;
-    order[nord++] = i;
+    { /* 合体や金槌で消えた石の番号は、次の solve() まで order に残っている。その番号を使い直したときに
+         もう一度足すと、同じ石が 2 回並び、自分自身と合体し続けて一段ずつ大きくなる */
+        u8 k;
+        for (k = 0; k < nord; k++)
+            if (order[k] == i)
+                break;
+        if (k == nord)
+            order[nord++] = i;
+    }
     hold_st = 0;
     cool = COOL_N;
     sfx_play(SFX_DROP);
