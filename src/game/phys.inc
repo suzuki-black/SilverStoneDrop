@@ -7,7 +7,7 @@ A_QY	= 0xD180	; s16 qy[64]
 A_ST	= 0xD200	; u8 st[64]   段階（0 = 空き）
 A_REST	= 0xD240	; u8 rest[64] 静かなフレームの数
 A_FLG	= 0xD280	; u8 flg[64]
-A_AGE	= 0xD2C0	; u8 tarn[64] いぶしの度合い（0〜100%。C だけが使う）
+A_AGE	= 0xD2C0	; u8 tarn[64] いぶしの度合い（0〜100%。phys_post が進める）
 A_SHK	= 0xD300	; u8 shk[64]
 A_ORD	= 0xD340	; u8 order[64]  左端の順に並べた石の番号
 K_L	= 0xD380	; u8 kl[64]  石の左端（1/4 ブロック、切り捨て）  下位 = 0x80 | i
@@ -20,14 +20,17 @@ A_IDL	= 0xD4C0	; u8 idl[64] このフレームに休ませる石なら 0 以外�
 A_WT	= 0xD500	; u8 wt[16][16] 押し戻しの配分（自分が動く割合 × 256）
 A_TINV	= 0xD600	; u16 tinv[176] 32 / 距離（16 ビットの小数）
 A_MCOOL	= 0xD780	; u8 mcool[64] 合体したばかりで、まだ合体させない残りフレーム（C の merge が書く）下位 = 0x80 | i
+A_SPD	= 0xD7C0	; u8 spd[64] 積分した直後の速さ min(|vx| + |vy|, 255)（phys_pre が書く）下位 = 0xC0 | i
 A_SQA	= 0xD800	; u8 sqA[1024]  √v
 A_SQB	= 0xDC00	; u8 sqB[1600]  √(16v + 8)
 ; 〜0xE23F。C の変数は 0xE240 から（Makefile の GAME_DATA）
 
 F_MERGED = 0x01
 F_GRACE	= 0x02
-F_TARN	= 0x04
 F_TOUCH	= 0x08		; 落としたばかりの石が何かに触れた（C が landed() を呼ぶ）
 F_CONT	= 0x10		; このフレームに押し戻された（phys_post が速さを落とす）
+F_NEAR	= 0x20		; このステップに、ほかの石と 1/8 ブロック以内に近づいた（phys_post が支えとして見る）
 REST_N	= 15
+WAKE_V	= 64		; これより速く動いている石がめり込んだときだけ、ほぼ止まっている石を起こす
+GRP_MASK = 31		; ほぼ止まっている石を動かし直す間隔 − 1（game.c と同じ値）
 WAKE_PEN = 12		; この深さ（1/8 ブロック）以上めり込まれたら休んでいる石を起こす

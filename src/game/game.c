@@ -16,6 +16,7 @@
 #define VMAX 320    /* 速さの上限（8.8 / フレーム） */
 #define REST_TH 20  /* |vx|+|vy| がこれ未満なら「ほぼ止まっている」候補 */
 #define REST_N 15   /* その状態が続いたフレーム数で「ほぼ止まっている」へ（指示書 6.2） */
+#define GRP_MASK 31 /* ほぼ止まっている石は 32 ステップに 1 回だけ動かし直す（phys.inc と同じ値。docs/決定記録.md 2026-12-05） */
 #define OVER_N 150  /* デッドラインを越えたまま 2.5 秒でゲームオーバー */
 #define TARN_F 20   /* 止まっているあいだ、20 フレームごとにいぶしが 1% 進む（60% までおよそ 20 秒。docs/決定記録.md 2026-12-05） */
 #define HAMMER 12   /* NEXT・手持ちの金槌（st[] には入れない。docs/決定記録.md 2026-12-05） */
@@ -34,7 +35,7 @@ void field_clear(void); /* fast.s */
 
 /* 自動プレイ・計測（tools/test.tcl が書き換える・読む） */
 u8 g_auto, g_nodie;
-u16 g_perf_phys, g_perf_draw, g_frames, g_steps, g_perf_solve, g_perf_post;
+u16 g_perf_phys, g_perf_draw, g_frames, g_steps, g_perf_solve, g_perf_post, g_perf_pre, g_perf_ppost;
 u8 g_nstones, g_nrest;
 u8 g_nomerge; /* 計測用: 1 なら合体させない（石を 64 個まで積む。tools/test.tcl の SSD_NOMERGE） */
 
@@ -63,6 +64,7 @@ void solve(void);
 void phys_pre(void);
 void phys_post(void);
 extern u8 g_ntouch, g_nf;
+void draw_stones(void); /* fast.s */
 
 static u8 frame;
 static s16 hold_x;
@@ -70,7 +72,8 @@ static u8 hold_st, next_st, cool, hold_n;
 static u8 danger, over, paused, hitstop, pcm_req, full_cnt, panel_cnt;
 static u16 shown_score;
 static u8 in_now, in_prev, in_edge, auto_tx, max_st;
-static u8 tarn_cnt, tarn_go;    /* いぶしを進めるフレームの数え */
+static u8 tarn_cnt;              /* いぶしを進めるフレームの数え */
+extern u8 g_tarn_go, g_dead;     /* phys.s: いぶしを進めるステップか（game.c が書く）/ デッドラインを越えた石があるか（phys_post が書く） */
 static u8 since_hm;              /* 前の金槌からの石の数 */
 u8 g_hm_on, g_hm_hits;          /* 落ちている金槌（tools/test.tcl も読む）、叩いた回数 */
 static s16 hm_x, hm_y, hm_vy;
@@ -213,14 +216,7 @@ static void draw(void)
         for (i = DEAD_Y + 1; i < FLOOR_Y; i += 3)
             bb_plot(POS(x, i), 3);
     }
-    for (i = 0; i < NMAX; i++) {
-        if (st[i]) {
-            s8 dx = 0;
-            if (shk[i])
-                dx = (shk[i] & 1) ? 1 : -1;
-            draw_stone(st[i], sx[i], sy[i], tarn_level(tarn[i]), dx);
-        }
-    }
+    draw_stones(); /* fast.s。置き方は draw_stone() と同じ */
     if (hold_st == HAMMER)
         draw_hammer(hold_x, DEAD_Y * 256 - HM_R);
     else if (hold_st)
@@ -481,11 +477,6 @@ static void merge(u8 i, u8 j)
     wake_area(mx, my, r88[s] + 4 * 256, s >= 5 ? 2 : 0);
 }
 
-static u8 idle(u8 i)
-{
-    return rest[i] >= REST_N && (i & 3) != grp;
-}
-
 /* asm の solve() が積んだ合体の候補を処理する */
 static void merges(void)
 {
@@ -502,18 +493,17 @@ static void merges(void)
 static void physics(u8 nf)
 {
     u8 k;
-    grp = frame & 3;
+    u16 t0 = timer_now(), t1;
+    grp = (u8)g_steps & GRP_MASK; /* frame は 30fps のとき 2 ずつ進むので、ステップの数で回す */
     g_nf = nf;
-    phys_pre();
-    if (nf == 2)
-        phys_pre(); /* 30fps のとき: 積分を 2 回して、当たりは 1 回（指示書 9章「物理は 2 回分まとめて進める」） */
+    phys_pre(); /* 30fps のとき: 積分を 2 フレーム分して、当たりは 1 回（指示書 9章「物理は 2 回分まとめて進める」） */
     g_nmerge = 0;
-    {
-        u16 t0 = timer_now();
-        solve();
-        merges();
-        g_perf_solve = timer_now() - t0;
-    }
+    t1 = timer_now();
+    g_perf_pre = t1 - t0;
+    solve();
+    merges();
+    t0 = timer_now();
+    g_perf_solve = t0 - t1;
     phys_post();
     if (g_ntouch) {
         for (k = 0; k < nord; k++) {
@@ -522,21 +512,13 @@ static void physics(u8 nf)
                 landed(i);
         }
     }
+    g_perf_ppost = timer_now() - t0;
 }
 
 /* デッドライン（止まっている石も対象。指示書 10章）といぶし */
 static void check(void)
 {
-    u8 i, any = 0;
-    for (i = 0; i < NMAX; i++) {
-        if (!st[i])
-            continue;
-        if (!(flg[i] & F_GRACE) && sy[i] - r88[st[i]] < DEAD_Y * 256)
-            any = 1;
-        if (tarn_go && rest[i] >= REST_N && tarn[i] < 100)
-            tarn[i]++; /* 止まっているあいだだけ進む。動いても戻らない */
-    }
-    if (any) {
+    if (g_dead) { /* phys_post が数えた */
         if (danger < 255)
             danger++;
         if (danger == 1)
@@ -716,14 +698,14 @@ static void step(u8 nf)
         frame++;
         control();
     }
+    tarn_cnt += nf;
+    g_tarn_go = 0;
+    if (tarn_cnt >= TARN_F) { /* いぶしは phys_post が進める */
+        tarn_cnt -= TARN_F;
+        g_tarn_go = 1;
+    }
     physics(nf);
     hammer_step(nf);
-    tarn_cnt += nf;
-    tarn_go = 0;
-    if (tarn_cnt >= TARN_F) {
-        tarn_cnt -= TARN_F;
-        tarn_go = 1;
-    }
     {
         u16 t1 = timer_now();
         check();
@@ -766,7 +748,7 @@ static void game_init(void)
     auto_tx = 20;
     g_hm_on = g_hm_hits = 0;
     since_hm = 0;
-    tarn_cnt = tarn_go = 0;
+    tarn_cnt = g_tarn_go = 0;
     g_frames = g_steps = 0;
     for (i = 0; i < 3; i++)
         spr_pattern(i, spr_pats + i * 32);

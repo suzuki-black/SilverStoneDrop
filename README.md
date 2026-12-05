@@ -85,8 +85,8 @@ docs/          development notes
 The basic play is the familiar "drop and merge" puzzle. The tarnish score and the hammer are this game's own rules,
 added to make it more than a copy of that genre.
 - Tested in openMSX only. It has not been run on real hardware yet.
-- In normal play (about 14–28 stones) it runs at about 43–59 fps. In a stress test with 64 stones that never merge it drops
-  to about 17–19 fps, below the 30 fps the spec aims for. Speeding this up is the current work.
+- In normal play it runs at about 50 fps on average. In a stress test with 64 stones that never merge it runs at about
+  38–41 fps, above the 30 fps fallback the spec asks for.
 - The spec's tarnish was visual only and reset on a merge. It is now a scoring rule and is averaged on a merge
   (see [Decisions](docs/決定記録.md)).
 
@@ -178,8 +178,8 @@ docs/          開発の記録
 基本の遊びは、おなじみの「落として合体させる」パズルです。いぶし銀の得点と金槌は本作の独自のルールで、
 このジャンルの写しにとどまらないように足しました。
 - 確かめたのは openMSX だけです。実機ではまだ動かしていません。
-- ふつうに遊んでいるとき（石が 14〜28 個くらい）は、43〜59fps ほどで動きます。合体しない 64 個の石を積む負荷試験では 17〜19fps ほどで、
-  指示書の目標の 30fps に届いていません。いま速くしているところです。
+- ふつうに遊んでいるときは平均 50fps ほどで動きます。合体しない 64 個の石を積む負荷試験では 38〜41fps ほどで、
+  指示書の「ダメなら 30fps」を上回っています。
 - 指示書のいぶし（硫化）は見た目だけで、合体すると元に戻るものでした。本作では得点のルールにして、合体すると平均になるようにしています
   （[決定記録](docs/決定記録.md)）。
 

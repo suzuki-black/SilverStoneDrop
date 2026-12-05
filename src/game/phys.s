@@ -15,7 +15,7 @@
 
 	.area	_DATA
 _nord::		.ds	1	; order に入っている石の数
-_grp::		.ds	1	; このフレームに更新する「ほぼ止まっている」石のグループ（frame & 3）
+_grp::		.ds	1	; このステップに更新する「ほぼ止まっている」石のグループ（ステップの数 & GRP_MASK）
 _g_nmerge::	.ds	1	; 合体の候補の数
 _g_mlist::	.ds	16	; 合体の候補 (i, j) × 8
 _g_ncand::	.ds	2	; 計測: collide を呼んだ数
@@ -41,30 +41,11 @@ pa_arr:	.ds	2
 pr:	.ds	2		; phys_post: 半径
 pp:	.ds	2		; phys_post: &sx / &sy
 _g_ntouch::	.ds	1
+_g_dead::	.ds	1	; phys_post: デッドラインを越えた石がある
+_g_tarn_go::	.ds	1	; game.c: このステップにいぶしを進める
 _g_nf::		.ds	1	; このステップで進めるフレーム数（1 か 2。game.c が書く）
 
 	.area	_CODE
-
-; A = 石の番号 → Z でない（NZ）なら idle（ほぼ止まっていて、このフレームは更新しない）。A・HL を壊す
-idle:
-	ld	l, a
-	and	a, #3
-	ld	h, a
-	ld	a, (_grp)
-	cp	a, h
-	jr	z, 1$			; 更新するグループ → idle ではない
-	ld	a, l
-	add	a, #A_REST & 0xFF
-	ld	l, a
-	ld	h, #A_REST >> 8
-	ld	a, (hl)
-	cp	a, #REST_N
-	jr	c, 1$
-	or	a, #1			; NZ
-	ret
-1$:
-	xor	a, a			; Z
-	ret
 
 _solve::
 	push	ix
@@ -342,11 +323,12 @@ collide:
 	ld	(rs), a
 	ld	l, a
 	ld	h, #0
+	inc	hl			; 1/8 ブロックの余裕（近づいただけの組にも F_NEAR を付ける）
 	add	hl, hl
 	add	hl, hl
 	add	hl, hl
 	add	hl, hl
-	add	hl, hl			; rs × 32 = 8.8 の半径の和
+	add	hl, hl			; (rs + 1) × 32 = 8.8 の半径の和 + 余裕
 	ld	c, l
 	ld	b, h
 	; dxw = sx[j] − sx[i]
@@ -421,8 +403,37 @@ collide:
 	ld	a, (rs)
 	ld	b, a
 	multu	a, b			; HL = rs²
-	ex	de, hl
-	pop	hl			; HL = d2、DE = rs²
+	ld	b, h
+	ld	c, l			; BC = rs²
+	ld	a, (rs)
+	ld	l, a
+	ld	h, #0
+	add	hl, hl
+	inc	hl
+	add	hl, bc
+	ex	de, hl			; DE = (rs + 1)²
+	pop	hl			; HL = d2
+	push	hl
+	or	a, a
+	sbc	hl, de
+	pop	hl
+	ret	nc			; d2 >= (rs + 1)² → 離れている
+	; 1/8 ブロック以内に近づいた: 両方に F_NEAR（phys_post が「支えがある」と見る）
+	ld	a, (ci)
+	add	a, #A_FLG & 0xFF
+	ld	e, a
+	ld	d, #A_FLG >> 8
+	ld	a, (de)
+	or	a, #F_NEAR
+	ld	(de), a
+	ld	a, (cj)
+	add	a, #A_FLG & 0xFF
+	ld	e, a
+	ld	a, (de)
+	or	a, #F_NEAR
+	ld	(de), a
+	ld	d, b
+	ld	e, c			; DE = rs²
 	push	hl
 	or	a, a
 	sbc	hl, de
@@ -560,13 +571,34 @@ collide:
 	multuw	hl, bc			; DE:HL
 	ld	l, h
 	ld	h, e			; HL = K
-	; 配分: 休んでいる石は動かない土台として扱い、押し戻しは全部もう片方へ
-	ld	a, (cii)
+	; 配分: ほぼ止まっている石（休んでいる石も、このステップに動かし直している石も）は動かない土台として扱い、
+	;   押し戻しは全部もう片方へ。どちらもほぼ止まっていれば押さない（動かし直した石は phys_post が元の位置へ戻す）
+	push	hl
+	ld	a, (ci)
+	add	a, #A_REST & 0xFF
+	ld	l, a
+	ld	h, #A_REST >> 8
+	ld	a, (hl)
+	sub	a, #REST_N
+	sbc	a, a
+	ld	b, a			; B = 0xFF なら i は動いている
+	ld	a, (cj)
+	add	a, #A_REST & 0xFF
+	ld	l, a
+	ld	a, (hl)
+	sub	a, #REST_N
+	sbc	a, a
+	ld	c, a			; C = 0xFF なら j は動いている
+	pop	hl
+	ld	a, b
+	or	a, c
+	ret	z			; どちらもほぼ止まっている
+	ld	a, b
 	or	a, a
-	jr	nz, 8$
-	ld	a, (cjj)
+	jr	z, 8$
+	ld	a, c
 	or	a, a
-	jr	nz, 9$
+	jr	z, 9$
 	push	hl
 	ld	a, (si)			; w = wt[si][sj]（i が動く割合 × 256）
 	add	a, a
@@ -613,7 +645,8 @@ collide:
 	ld	a, (ady)
 	ld	hl, #A_SY
 	call	push_axis
-	; 動いている石に深くめり込まれた「ほぼ止まっている」石を起こす
+	; 速く動いている石に深くめり込まれた「ほぼ止まっている」石を起こす（指示書 6.3 衝撃を伝える）。
+	;   ゆっくり押し合っているだけなら起こさない（起こした石がもとの深い重なりで次々に起こしていくのを防ぐ）
 	ld	a, (pen)
 	cp	a, #WAKE_PEN
 	ret	c
@@ -631,6 +664,13 @@ collide:
 	ld	a, (hl)
 	cp	a, #REST_N
 	ret	nc
+	ld	a, (cj)			; j が動いている
+	or	a, #A_SPD & 0xFF
+	ld	l, a
+	ld	h, #A_SPD >> 8
+	ld	a, (hl)
+	cp	a, #WAKE_V
+	ret	c
 	xor	a, a
 	ld	(de), a			; i を起こす
 	ret
@@ -638,8 +678,16 @@ collide:
 	ld	a, (hl)
 	cp	a, #REST_N
 	ret	c
+	ex	de, hl
+	ld	a, (ci)			; i が動いている
+	or	a, #A_SPD & 0xFF
+	ld	l, a
+	ld	h, #A_SPD >> 8
+	ld	a, (hl)
+	cp	a, #WAKE_V
+	ret	c
 	xor	a, a
-	ld	(hl), a			; j を起こす
+	ld	(de), a			; j を起こす
 	ret
 
 ; 1 つの軸の押し戻し。A = |d|（1/8）、HL = 配列（A_SX か A_SY）、dsg = d（j − i）の上位バイト
@@ -727,9 +775,10 @@ absw:
 	ret
 
 ; ---------------------------------------------------------------------------
-; void phys_pre(void) — 積分（Verlet）。order に入っている石のうち idle でないものを 1 フレーム進める。
+; void phys_pre(void) — 積分（Verlet）。order に入っている石のうち idle でないものを g_nf フレーム（1 か 2）進める。
 ;   速さ v = 今 − 前。横は空気の抵抗で v −= v >> 5、縦は重力 GRAV を足す。上限 ±VMAX。
-;   ついでに合体の印を消し、演出の揺れを 1 つ減らす。
+;   30fps のときは 1 回の呼び出しで 2 フレーム分を進める（前は 2 回呼んでいた。結果は同じ）。
+;   ついでに合体の印を消し、演出の揺れを g_nf 減らす。idle かどうかを idl[] に書く。
 ;   前の位置の配列は今の位置の 0x100 後ろ（A_QX = A_SX + 0x100、A_QY = A_SY + 0x100）。
 ; ---------------------------------------------------------------------------
 GRAV	= 9
@@ -737,6 +786,7 @@ VMAX	= 320
 BOX_L88	= 2 * 256
 BOX_R88	= 42 * 256
 FLOOR88	= 47 * 256
+DEAD88	= 10 * 256	; game.c の DEAD_Y
 REST_TH	= 20		; |vx| + |vy| がこれ未満なら静かなフレームとして数える
 REST_MOVE = 64		; これ以上なら動いている（休みの数えを 0 に戻す）
 
@@ -752,93 +802,199 @@ pp_loop:
 	ld	l, c
 	ld	a, (hl)			; i
 	ld	(ci), a
+	ld	e, a			; E = i
 	ld	l, a
 	ld	h, #A_ST >> 8
-	inc	(hl)
-	dec	(hl)
-	jr	z, pp_next
+	ld	a, (hl)
+	or	a, a
+	jp	z, pp_next
+	ld	a, (_g_nf)
+	ld	d, a			; D = nf
+	; 合体したばかり: nf フレーム分減らし、残っていれば F_MERGED を残す（まだ合体させない）
+	ld	a, e
 	or	a, #A_MCOOL & 0xFF
 	ld	l, a
 	ld	h, #A_MCOOL >> 8
 	ld	a, (hl)
-	or	a, a
-	jr	z, 2$
-	dec	(hl)			; 合体したばかり: F_MERGED を残す（まだ合体させない）
-	jr	3$
-2$:
-	ld	a, (ci)
+	sub	a, d
+	jr	c, 1$
+	ld	(hl), a
+	jr	2$
+1$:
+	ld	(hl), #0
+	ld	a, e
 	add	a, #A_FLG & 0xFF
 	ld	l, a
 	ld	h, #A_FLG >> 8
 	res	0, (hl)			; F_MERGED を消す
-3$:
-	ld	a, (ci)
-	ld	l, a
+2$:
+	; 演出の揺れを nf 減らす
+	ld	l, e
 	ld	h, #A_SHK >> 8
 	ld	a, (hl)
-	or	a, a
-	jr	z, 1$
-	dec	(hl)
-1$:
-	ld	a, (ci)
-	call	idle
-	ld	e, a
-	ld	a, (ci)
-	add	a, #A_IDL & 0xFF
+	sub	a, d
+	jr	nc, 3$
+	xor	a, a
+3$:
+	ld	(hl), a
+	; idle（ほぼ止まっていて、このステップは更新しない）か
+	ld	a, e
+	or	a, #A_IDL & 0xFF
 	ld	l, a
 	ld	h, #A_IDL >> 8
-	ld	(hl), e
+	ld	(hl), #0
 	ld	a, e
-	or	a, a
-	jr	nz, pp_next
-	; --- x: v −= v >> 5
-	ld	a, (ci)
+	and	a, #GRP_MASK
+	ld	b, a
+	ld	a, (_grp)
+	cp	a, b
+	jr	z, 4$			; 更新するグループ
+	ld	a, e
+	add	a, #A_REST & 0xFF
+	ld	c, a
+	ld	b, #A_REST >> 8
+	ld	a, (bc)
+	cp	a, #REST_N
+	jr	c, 4$
+	ld	(hl), #1
+	ld	a, e
+	or	a, #A_SPD & 0xFF
+	ld	l, a
+	ld	h, #A_SPD >> 8
+	ld	(hl), #0
+	jp	pp_next
+4$:
+	; --- x: v −= v >> 5 を nf 回
+	ld	a, e
 	add	a, a
 	ld	l, a
 	ld	h, #A_SX >> 8
-	call	load_v			; BC = v、DE = s、HL = &s
-	push	hl
+	call	pp_axis_x
+	call	absbc
+	ld	(pa_a), a		; |vx|
+	; --- y: v += GRAV を nf 回
+	ld	a, (ci)
+	add	a, a
+	add	a, #A_SY & 0xFF
+	ld	l, a
+	ld	h, #A_SY >> 8
+	call	pp_load
+	ld	a, (_g_nf)
+5$:
+	push	af
+	ld	hl, #GRAV
+	add	hl, bc
+	ld	b, h
+	ld	c, l
+	call	clampv
+	ex	de, hl
+	add	hl, bc
+	ex	de, hl			; s += v
+	pop	af
+	dec	a
+	jr	nz, 5$
+	call	pp_store
+	call	absbc			; |vy|
+	ld	hl, #pa_a
+	add	a, (hl)
+	jr	nc, 7$
+	ld	a, #255
+7$:
+	ld	b, a
+	ld	a, (ci)
+	or	a, #A_SPD & 0xFF
+	ld	l, a
+	ld	h, #A_SPD >> 8
+	ld	(hl), b
+pp_next:
+	pop	bc
+	inc	c
+	dec	b
+	jp	nz, pp_loop
+	ret
+
+; x 軸: HL = &sx[i]
+pp_axis_x:
+	call	pp_load
+	ld	a, (_g_nf)
+1$:
+	push	af
 	ld	h, b
 	ld	l, c
-	sra	h
-	rr	l
-	sra	h
-	rr	l
-	sra	h
-	rr	l
-	sra	h
-	rr	l
-	sra	h
-	rr	l
+	add	hl, hl
+	add	hl, hl
+	add	hl, hl
+	ld	a, h			; A = v >> 5（|v| <= VMAX なので 16 ビットに収まる）
+	ld	l, a
+	rla
+	sbc	a, a
+	ld	h, a
 	ld	a, c
 	sub	a, l
 	ld	c, a
 	ld	a, b
 	sbc	a, h
 	ld	b, a
-	pop	hl
 	call	clampv
-	call	store_sv
-	; --- y: v += GRAV
-	ld	a, (ci)
-	add	a, a
-	add	a, #A_SY & 0xFF
-	ld	l, a
-	ld	h, #A_SY >> 8
-	call	load_v
-	push	hl
-	ld	hl, #GRAV
+	ex	de, hl
 	add	hl, bc
+	ex	de, hl			; s += v
+	pop	af
+	dec	a
+	jr	nz, 1$
+	jp	pp_store
+
+; A = min(|BC|, 255)
+absbc:
+	bit	7, b
+	jr	z, 1$
+	xor	a, a
+	sub	a, c
+	ld	c, a
+	sbc	a, a
+	sub	a, b
+	ld	b, a
+1$:
+	ld	a, b
+	or	a, a
+	ld	a, c
+	ret	z
+	ld	a, #255
+	ret
+
+; HL = &s（下位）→ DE = s、BC = v = s − q、(pp) = &s
+pp_load:
+	ld	(pp), hl
+	ld	e, (hl)
+	inc	l
+	ld	d, (hl)
+	inc	h
+	ld	b, (hl)
+	dec	l
+	ld	c, (hl)			; BC = q
+	ex	de, hl
+	push	hl
+	or	a, a
+	sbc	hl, bc
 	ld	b, h
 	ld	c, l
-	pop	hl
-	call	clampv
-	call	store_sv
-pp_next:
-	pop	bc
-	inc	c
-	dec	b
-	jp	nz, pp_loop
+	pop	de
+	ret
+
+; DE = s、BC = 最後の v → s と q = s − v を (pp) に書く
+pp_store:
+	ld	hl, (pp)
+	ld	(hl), e
+	inc	l
+	ld	(hl), d
+	ex	de, hl
+	or	a, a
+	sbc	hl, bc
+	ex	de, hl			; DE = q
+	inc	h
+	ld	(hl), d
+	dec	l
+	ld	(hl), e
 	ret
 
 ; HL = &s（下位）→ BC = s − q、DE = s、q = s。HL は戻す
@@ -859,17 +1015,6 @@ load_v:
 	ld	(hl), d
 	dec	l
 	dec	h
-	ret
-
-; s（DE）+ v（BC）を (HL) へ
-store_sv:
-	ld	a, e
-	add	a, c
-	ld	(hl), a
-	inc	l
-	ld	a, d
-	adc	a, b
-	ld	(hl), a
 	ret
 
 ; BC を ±VMAX に収める
@@ -900,6 +1045,7 @@ clampv:
 ; ---------------------------------------------------------------------------
 _phys_post::
 	xor	a, a
+	ld	(_g_dead), a
 	ld	(_g_nstones), a
 	ld	(_g_nrest), a
 	ld	(_g_ntouch), a
@@ -929,6 +1075,32 @@ po_loop:
 	ld	(pr), de		; 半径（8.8）
 	ld	hl, #_g_nstones
 	inc	(hl)
+	; デッドライン: 落としたて（F_GRACE）でない石の上端 sy − r が DEAD_Y より上か（休んでいる石も見る）
+	ld	a, (ci)
+	add	a, #A_FLG & 0xFF
+	ld	l, a
+	ld	h, #A_FLG >> 8
+	bit	1, (hl)
+	jr	nz, 12$
+	ld	a, (ci)
+	add	a, a
+	add	a, #A_SY & 0xFF
+	ld	l, a
+	ld	h, #A_SY >> 8
+	ld	a, (hl)
+	inc	l
+	ld	h, (hl)
+	ld	l, a
+	or	a, a
+	sbc	hl, de
+	ld	de, #DEAD88
+	or	a, a
+	sbc	hl, de
+	bit	7, h
+	jr	z, 12$
+	ld	a, #1
+	ld	(_g_dead), a
+12$:
 	ld	a, (ci)
 	add	a, #A_REST & 0xFF
 	ld	l, a
@@ -938,6 +1110,18 @@ po_loop:
 	jr	c, 1$
 	ld	hl, #_g_nrest
 	inc	(hl)
+	; いぶし: g_tarn_go のステップに、ほぼ止まっている石を 1% 進める（100 まで。動いても戻らない）
+	ld	a, (_g_tarn_go)
+	or	a, a
+	jr	z, 1$
+	ld	a, (ci)
+	add	a, #A_AGE & 0xFF
+	ld	l, a
+	ld	h, #A_AGE >> 8
+	ld	a, (hl)
+	cp	a, #100
+	jr	nc, 1$
+	inc	(hl)
 1$:
 	ld	a, (ci)
 	or	a, #A_IDL & 0xFF
@@ -945,7 +1129,95 @@ po_loop:
 	ld	h, #A_IDL >> 8
 	ld	a, (hl)
 	or	a, a
-	jp	nz, po_next		; 休んでいる石は動いていない（collide でも動かさない）
+	jr	z, 13$
+	ld	a, (ci)			; 休んでいる石は動いていない（collide でも動かさない）。
+	add	a, #A_FLG & 0xFF	; collide が付けた F_CONT だけ消す
+	ld	l, a
+	ld	h, #A_FLG >> 8
+	ld	a, (hl)
+	and	a, #~(F_CONT | F_NEAR)
+	ld	(hl), a
+	jp	po_next
+13$:
+	; --- 動かし直した「ほぼ止まっている」石（このステップのグループ）。
+	;   何かに触れていたか床に着いていたら、動かす前の位置（q）へ戻して休んだままにする
+	;   （休んでいる石に囲まれて押し戻され、速さをもらって山が揺れ続けるのを防ぐ）。
+	;   1/8 ブロック以内に近づいただけなら、下がった位置で休ませる。何にも近づいていなければ、支えが無くなったので起こす。
+	ld	a, (ci)
+	add	a, #A_REST & 0xFF
+	ld	l, a
+	ld	h, #A_REST >> 8
+	ld	a, (hl)
+	cp	a, #REST_N
+	jr	c, 16$
+	ld	a, (ci)
+	add	a, #A_FLG & 0xFF
+	ld	l, a
+	ld	h, #A_FLG >> 8
+	bit	4, (hl)
+	jr	nz, 14$			; 触れている（押し戻された）
+	bit	5, (hl)
+	jr	nz, 15$			; 1/8 ブロック以内に近づいただけ
+	ld	hl, #FLOOR88
+	ld	bc, (pr)
+	or	a, a
+	sbc	hl, bc
+	ex	de, hl			; DE = 床の高さ
+	ld	a, (ci)
+	add	a, a
+	add	a, #A_SY & 0xFF
+	ld	l, a
+	ld	h, #A_SY >> 8
+	call	cmpv
+	jr	nc, 14$			; 床に着いている
+	ld	a, (ci)
+	add	a, #A_REST & 0xFF
+	ld	l, a
+	ld	h, #A_REST >> 8
+	ld	(hl), #0
+	jr	16$
+14$:
+	ld	a, (ci)
+	add	a, #A_FLG & 0xFF
+	ld	l, a
+	ld	h, #A_FLG >> 8
+	ld	a, (hl)
+	and	a, #~(F_CONT | F_NEAR)
+	ld	(hl), a
+	ld	a, (ci)
+	add	a, a
+	ld	l, a
+	ld	h, #A_SX >> 8
+	call	back_q
+	ld	a, (ci)
+	add	a, a
+	add	a, #A_SY & 0xFF
+	ld	l, a
+	ld	h, #A_SY >> 8
+	call	back_q
+	jp	po_next
+15$:
+	; 近づいただけ: 重力で下がった位置をそのまま採り、速さは 0 にして休んだままにする
+	;   （わずかに浮いて止まった石が、動かし直すたびに少しずつ下りて接する）
+	res	5, (hl)
+	ld	a, (ci)
+	add	a, a
+	ld	l, a
+	ld	h, #A_SX >> 8
+	call	fwd_q
+	ld	a, (ci)
+	add	a, a
+	add	a, #A_SY & 0xFF
+	ld	l, a
+	ld	h, #A_SY >> 8
+	call	fwd_q
+	jp	po_next
+16$:
+	ld	a, (ci)
+	add	a, #A_FLG & 0xFF
+	ld	l, a
+	ld	h, #A_FLG >> 8
+	res	5, (hl)			; F_NEAR はこのステップだけ
 	; --- 左右の壁
 	ld	a, (ci)
 	add	a, a
@@ -1204,6 +1476,29 @@ absd:
 	ld	a, c
 	ret	z
 	ld	a, #255
+	ret
+
+; HL = &s → s = q（前の位置へ戻す）
+back_q:
+	inc	h
+	ld	e, (hl)
+	inc	l
+	ld	d, (hl)
+	dec	h
+	ld	(hl), d
+	dec	l
+	ld	(hl), e
+	ret
+
+; HL = &s → q = s（速さを 0 にする）
+fwd_q:
+	ld	e, (hl)
+	inc	l
+	ld	d, (hl)
+	inc	h
+	ld	(hl), d
+	dec	l
+	ld	(hl), e
 	ret
 
 ; (HL) と (HL + 0x100) に DE を書く（今と前の位置）
