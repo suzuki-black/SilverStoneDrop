@@ -53,10 +53,10 @@ DS_ST	= 0xD200
 DS_SHK	= 0xD300
 DS_TARN	= 0xD2C0
 DS_R88	= 0xD410
+DS_BBHI	= 0xC1		; 裏画面の上位バイト（src/res/vdp.inc の BB_HI）
 DS_BOXL	= 2		; game.c の BOX_L
 DS_BOXR	= 42		; game.c の BOX_R
 DS_FLOOR = 47		; game.c の FLOOR_Y
-DS_BBHI	= 0xC1		; 裏画面の上位バイト（src/res/vdp.inc の BB_HI）
 
 	.area	_DATA
 ds_i:	.ds	1
@@ -205,9 +205,11 @@ ds_loop:
 	inc	hl
 	ld	h, (hl)
 	ld	l, a			; HL = 絵
-	; --- 描く
+	; --- 描く。直径 10 以上の絵は詰めた形（列の数の最上位ビットが 1）で、常駐部の _stone_col で描く
 	ld	b, (hl)			; 列の数
 	inc	hl
+	bit	7, b
+	jr	nz, ds_big
 ds_col:
 	push	bc
 	ld	a, (ds_y0)
@@ -266,6 +268,20 @@ ds_cend:
 	ld	(ds_cb8), a
 	pop	bc
 	djnz	ds_col
+	jr	ds_next
+ds_big:
+	res	7, b
+1$:
+	push	bc
+	ld	a, (ds_cb8)
+	ld	c, a
+	ld	a, (ds_y0)
+	call	_stone_col
+	ld	a, (ds_cb8)
+	add	a, #8
+	ld	(ds_cb8), a
+	pop	bc
+	djnz	1$
 ds_next:
 	ld	a, (ds_i)
 	inc	a

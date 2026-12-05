@@ -8,6 +8,7 @@
 #include "music.h"
 
 #define NMAX 64
+#define NSTAGE 12  /* 段階の数（12 段階目はドラゴン。docs/決定記録.md 2026-12-06） */
 #define BOX_L 2     /* 箱の内側の左端（ブロック） */
 #define BOX_R 42    /* 箱の内側の右端（この列は壁） */
 #define DEAD_Y 10   /* デッドライン: 石の上端がこれより上 */
@@ -19,7 +20,7 @@
 #define GRP_MASK 31 /* ほぼ止まっている石は 32 ステップに 1 回だけ動かし直す（phys.inc と同じ値。docs/決定記録.md 2026-12-05） */
 #define OVER_N 150  /* デッドラインを越えたまま 2.5 秒でゲームオーバー */
 #define TARN_F 20   /* 止まっているあいだ、20 フレームごとにいぶしが 1% 進む（60% までおよそ 20 秒。docs/決定記録.md 2026-12-05） */
-#define HAMMER 12   /* NEXT・手持ちの金槌（st[] には入れない。docs/決定記録.md 2026-12-05） */
+#define HAMMER 13   /* NEXT・手持ちの金槌（段階と重ならない値。st[] には入れない。docs/決定記録.md 2026-12-05、12-06） */
 #define HM_R (3 * 256) /* 金槌の半分の幅（6 ブロック） */
 #define COOL_N 30   /* 落としてから次の石が出るまで */
 #define NEXT_X 54   /* NEXT の石の中心 */
@@ -28,7 +29,7 @@
 #define F_MERGED 1
 #define F_GRACE 2  /* 落としたばかりで、まだ何にも触れていない（デッドラインの判定から外す） */
 
-extern const u8 *const stone_gfx[11 * 8]; /* [段階][いぶし 4][位置の偶奇]（常駐部） */
+extern const u8 *const stone_gfx[12 * 8]; /* [段階][いぶし 4][位置の偶奇]（常駐部） */
 extern const u8 *const hammer_gfx[2];
 extern const u8 spr_pats[3 * 32];
 void field_clear(void); /* fast.s */
@@ -44,7 +45,7 @@ u8 g_nomerge; /* 計測用: 1 なら合体させない（石を 64 個まで積�
 #define sy ((s16 *)0xD080)
 #define qx ((s16 *)0xD100)   /* 前の位置 */
 #define qy ((s16 *)0xD180)
-#define st ((u8 *)0xD200)    /* 0 = 空き、1〜11 = 段階 */
+#define st ((u8 *)0xD200)    /* 0 = 空き、1〜12 = 段階 */
 #define rest ((u8 *)0xD240)  /* 静かなフレームの数 */
 #define flg ((u8 *)0xD280)
 #define tarn ((u8 *)0xD2C0)  /* いぶしの度合い（0〜100%） */
@@ -70,7 +71,7 @@ static u8 frame;
 static s16 hold_x;
 static u8 hold_st, next_st, cool, hold_n;
 static u8 danger, over, paused, hitstop, pcm_req, full_cnt, panel_cnt;
-static u16 shown_score;
+static u32 shown_score;
 static u8 in_now, in_prev, in_edge, auto_tx, max_st;
 static u8 tarn_cnt;              /* いぶしを進めるフレームの数え */
 extern u8 g_tarn_go, g_dead;     /* phys.s: いぶしを進めるステップか（game.c が書く）/ デッドラインを越えた石があるか（phys_post が書く） */
@@ -102,13 +103,13 @@ static void init_tables(void)
             k++;
         sqB[v] = (u8)(x - k * k > k ? k + 1 : k);
     }
-    for (s = 1; s <= 11; s++) {
+    for (s = 1; s <= NSTAGE; s++) {
         u8 d = stone_diam[s - 1];
         r8[s] = d * 4;
         r88[s] = d * 128;
     }
-    for (s = 1; s <= 11; s++) {
-        for (t = 1; t <= 11; t++) {
+    for (s = 1; s <= NSTAGE; s++) {
+        for (t = 1; t <= NSTAGE; t++) {
             u16 ma = (u16)stone_diam[s - 1] * stone_diam[s - 1];
             u16 mb = (u16)stone_diam[t - 1] * stone_diam[t - 1];
             u32 w = (u32)mb * 256 / (ma + mb); /* 重い相手ほど自分が大きく動く */
@@ -161,8 +162,8 @@ static u8 tarn_level(u8 t)
     return t < 30 ? 0 : t < 60 ? 1 : t < 90 ? 2 : 3;
 }
 
-static const u8 ring_pos[22] = {
-    53, 25, 58, 26, 61, 30, 62, 35, 60, 40, 56, 43, 50, 43, 46, 40, 44, 35, 45, 30, 48, 26,
+static const u8 ring_pos[NSTAGE * 2] = { /* 進化表の印の位置（中心 (53, 34) のまわりに 30 度ずつ、上から右回り） */
+    53, 25, 57, 26, 60, 29, 61, 34, 60, 39, 57, 42, 53, 43, 49, 42, 46, 39, 45, 34, 46, 29, 49, 26,
 };
 
 /* パネル（NEXT と進化表）。変わったときだけ描き直し、次の 2 フレームは全体の差分を送る */
@@ -180,7 +181,7 @@ static void panel_draw(void)
         u8 bx = NEXT_X - d / 2, by = NEXT_Y - d / 2;
         bb_stone(stone_gfx[(next_st - 1) * 8 + (bx & 1)], POS(bx, by));
     }
-    for (i = 0; i < 11; i++) {
+    for (i = 0; i < NSTAGE; i++) {
         if (i < max_st)
             bb_icon(ring_pos[i * 2] - 1, ring_pos[i * 2 + 1] - 1, i);
         else
@@ -235,11 +236,12 @@ static void pop_render(u8 slot, u16 val)
     u8 t = 0;
     for (k = 0; k < 64; k++)
         pat[k] = 0;
-    s[n++] = '+';
+    if (val < 1000)
+        s[n++] = '+'; /* 4 桁（1000 以上）は + を省いて 4 文字に収める */
     do {
         tmp[t++] = (char)('0' + val % 10);
         val /= 10;
-    } while (val && t < 3);
+    } while (val && t < 4);
     while (t)
         s[n++] = tmp[--t];
     for (k = 0; k < n && k < 4; k++) {
@@ -397,14 +399,15 @@ static void landed(u8 i)
     wake_area(sx[i], sy[i], r88[st[i]] + 256, 1);
 }
 
-static void add_score(u8 v)
+static void add_score(u16 v)
 {
-    u16 s = g_score + v;
-    g_score = s < g_score ? 65535 : s;
+    g_score += v;
+    if (g_score > 999999)
+        g_score = 999999; /* 帯は 6 桁 */
 }
 
 /* 合体の演出（指示書 6.5・9章）: ヒットストップ → 音 → 得点とキラキラ */
-static void fx_merge(u8 ns, s16 x, s16 y, u8 pts, u8 bonus)
+static void fx_merge(u8 ns, s16 x, s16 y, u16 pts, u8 bonus)
 {
     if (ns > max_st) {
         max_st = ns;
@@ -429,13 +432,13 @@ static void fx_merge(u8 ns, s16 x, s16 y, u8 pts, u8 bonus)
         fx_sparkle(x, y, 3, (u8)(ns * 3));
     } else {
         hitstop = ns >= 9 ? 6 : 3;
-        pcm_req = ns == 11 ? PCM_BURNER : PCM_HAMMER;
+        pcm_req = ns == NSTAGE ? PCM_BURNER : PCM_HAMMER;
         fx_sparkle(x, y, 3, (u8)(ns * 2));
     }
 }
 
 /* いぶしの倍率（docs/決定記録.md 2026-12-05）: ×1、×1.5、×2（いぶし銀）、×0.5（真っ黒） */
-static u8 tarn_pts(u8 pts, u8 t)
+static u16 tarn_pts(u16 pts, u8 t)
 {
     switch (tarn_level(t)) {
     case 1:
@@ -450,15 +453,16 @@ static u8 tarn_pts(u8 pts, u8 t)
 
 static void merge(u8 i, u8 j)
 {
-    u8 s = st[i], pts;
+    u8 s = st[i];
+    u16 pts;
     u8 t = (u8)((tarn[i] + tarn[j]) >> 1); /* 新しい石のいぶしは 2 つの平均 */
     s16 mx = (sx[i] + sx[j]) >> 1, my = (sy[i] + sy[j]) >> 1;
     st[j] = 0;
-    if (s == 11) { /* 11 段階目どうし: 両方消えてボーナス（指示書 6.5） */
+    if (s == NSTAGE) { /* ドラゴンどうし: 両方消えてボーナス（指示書 6.5）。点は次の段階があったときの 2 倍の 4096 */
         st[i] = 0;
-        pts = tarn_pts(stone_score[10], t);
+        pts = tarn_pts(stone_score[NSTAGE - 1] * 2, t);
         add_score(pts);
-        fx_merge(11, mx, my, pts, 1);
+        fx_merge(NSTAGE, mx, my, pts, 1);
         wake_area(mx, my, 12 * 256, 2);
         return;
     }
@@ -724,14 +728,14 @@ static void step(u8 nf)
 
 static void band_score(void)
 {
-    band_num(7, 0, g_score, 5);
+    band_num(7, 0, g_score, 6);
     shown_score = g_score;
 }
 
 static void band_init(void)
 {
-    band_text(0, 0, " SCORE 00000         HI 00000  ");
-    band_num(24, 0, g_rank[0], 5);
+    band_text(0, 0, " SCORE 000000        HI 000000  ");
+    band_num(24, 0, g_rank[0], 6);
 }
 
 static void game_init(void)

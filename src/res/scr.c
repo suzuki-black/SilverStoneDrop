@@ -121,9 +121,9 @@ void band_text(u8 x, u8 y, const char *s)
     vram_write(VR_PNT1 + y * 32 + x, s);
 }
 
-void band_num(u8 x, u8 y, u16 v, u8 digits)
+void band_num(u8 x, u8 y, u32 v, u8 digits)
 {
-    static char buf[6];
+    static char buf[7];
     u8 i = digits;
     buf[i] = 0;
     while (i) {

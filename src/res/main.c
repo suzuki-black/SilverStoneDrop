@@ -5,8 +5,8 @@
  */
 #include "sys.h"
 
-u16 g_score, g_last_score;
-u16 g_rank[5];
+u32 g_score, g_last_score;
+u32 g_rank[5];
 u8 g_rank_new;
 static u16 rnd_s = 0xACE1;
 
@@ -25,7 +25,7 @@ u8 rnd8(void)
     return (u8)x;
 }
 
-static void rank_insert(u16 s)
+static void rank_insert(u32 s)
 {
     u8 i, j;
     g_rank_new = 0xFF;

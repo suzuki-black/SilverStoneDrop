@@ -5,7 +5,7 @@
 
 A falling-and-merging puzzle for the **MSX turboR** (R800 · ASCII8 MegaROM). Drop stones into the box; two
 stones of the same kind merge into the next one, from a plain loose stone up through silver settings and
-engraved charms to a jewelled silver skull.
+engraved charms to a jewelled silver skull and, last, a silver dragon.
 
 **Language:** [🇬🇧 English](#english) · [🇯🇵 日本語](#japanese)
 
@@ -26,7 +26,8 @@ engraved charms to a jewelled silver skull.
 - [License](#license)
 
 ### Features
-- 11 stages of stones, from a cubic zirconia loose to a jewelled silver skull. Two of the largest vanish with a bonus.
+- 12 stages of stones, from a cubic zirconia loose to a silver dragon holding a pearl. Two dragons vanish with a bonus.
+- A merge scores 2^(n−1) for the stage n it makes (1, 2, 4 … 2048); two dragons give 4096. Scores have 6 digits.
 - **Tarnish (いぶし銀):** resting stones slowly tarnish (0–100%). A merge averages the two, and the score is
   multiplied by the tarnish: ×1 bright, ×1.5 light, ×2 oxidized silver, ×0.5 when it has gone black.
 - **Hammer:** now and then a hammer comes instead of a stone. It knocks the first stone it hits down one stage.
@@ -86,7 +87,7 @@ The basic play is the familiar "drop and merge" puzzle. The tarnish score and th
 added to make it more than a copy of that genre.
 - Tested in openMSX only. It has not been run on real hardware yet.
 - In normal play it runs at about 50 fps on average. In a stress test with 64 stones that never merge it runs at about
-  38–41 fps, above the 30 fps fallback the spec asks for.
+  36 fps on average (27–40 fps depending on how the pile settles); the spec asks for at least a 30 fps fallback.
 - The spec's tarnish was visual only and reset on a merge. It is now a scoring rule and is averaged on a merge
   (see [Decisions](docs/決定記録.md)).
 
@@ -119,7 +120,8 @@ on any brand's products. No specific game's names, characters, images or audio a
 - [ライセンス](#ライセンス)
 
 ### 特徴
-- 石は 11 段階。キュービックジルコニアのルースから、宝石入りのシルバースカルまで。いちばん大きい 2 つは、ボーナスと一緒に消えます。
+- 石は 12 段階。キュービックジルコニアのルースから、真珠を抱いたシルバーのドラゴンまで。ドラゴン 2 つは、ボーナスと一緒に消えます。
+- 合体の得点は、できた石の段階を n として 2^(n−1)（1, 2, 4 … 2048）。ドラゴン 2 つが消えると 4096。得点は 6 桁です。
 - **いぶし銀:** 止まっている石は少しずついぶされます（0〜100%）。合体すると 2 つの平均になり、得点にいぶしの倍率が掛かります。
   明るい銀 ×1、うすいいぶし ×1.5、いぶし銀 ×2、真っ黒 ×0.5。
 - **金槌:** ときどき石の代わりに金槌が来ます。最初に当たった石を 1 段階下げます。
@@ -178,8 +180,8 @@ docs/          開発の記録
 基本の遊びは、おなじみの「落として合体させる」パズルです。いぶし銀の得点と金槌は本作の独自のルールで、
 このジャンルの写しにとどまらないように足しました。
 - 確かめたのは openMSX だけです。実機ではまだ動かしていません。
-- ふつうに遊んでいるときは平均 50fps ほどで動きます。合体しない 64 個の石を積む負荷試験では 38〜41fps ほどで、
-  指示書の「ダメなら 30fps」を上回っています。
+- ふつうに遊んでいるときは平均 50fps ほどで動きます。合体しない 64 個の石を積む負荷試験では平均 36fps ほど
+  （積もり方によって 27〜40fps）です。指示書は「ダメなら 30fps」です。
 - 指示書のいぶし（硫化）は見た目だけで、合体すると元に戻るものでした。本作では得点のルールにして、合体すると平均になるようにしています
   （[決定記録](docs/決定記録.md)）。
 

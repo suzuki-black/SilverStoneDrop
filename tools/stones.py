@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""石の絵（11段階）とパレットの定義。指示書 7章。
+"""石の絵（12段階）とパレットの定義。指示書 7章（12 段階・得点 2^(n-1) は docs/決定記録.md 2026-12-05）。
 
 各段階の絵は d×d ブロックの2次元配列（None = 透明、数字 = パレット番号）。
 gen_data.py がこれを描画用のデータ（マスク＋色、偶数・奇数の位置の2通り）に変える。
@@ -27,13 +27,15 @@ PALETTE = [
     (7, 2, 1),  # 15 デッドライン・警告
 ]
 
-# 指示書 7.1
-DIAM = [2, 3, 4, 5, 6, 8, 10, 12, 14, 17, 20]
-SCORE = [1, 3, 6, 10, 15, 21, 28, 36, 45, 55, 66]
+# 指示書 7.1 を変えた（docs/決定記録.md 2026-12-06）: 12 段階目にドラゴンを足し、10〜11 段階目を詰めた。
+# 直径は 20 まで（2 つの半径の和が 1/8 ブロックで 160 を超えると、物理の √ の表に入らない）。
+# 得点はその段階の石ができたときの点で、2^(n-1)
+DIAM = [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20]
+SCORE = [1 << n for n in range(12)]
 NAMES = ['CZ', 'QUARTZ', 'ONYX', 'TIGER EYE', 'GARNET', 'AMETHYST',
-         'LAPIS', 'MOONSTONE', 'TURQUOISE', 'OPAL', 'SKULL']
+         'LAPIS', 'MOONSTONE', 'TURQUOISE', 'OPAL', 'SKULL', 'DRAGON']
 # 進化表・NEXT の小さな印（本体の色, 枠の色）
-ICON = [(4, None), (5, None), (6, 2), (7, 2), (8, 3), (9, 3), (10, 3), (11, 3), (12, 2), (13, 2), (2, 8)]
+ICON = [(4, None), (5, None), (6, 2), (7, 2), (8, 3), (9, 3), (10, 3), (11, 3), (12, 2), (13, 2), (2, 8), (11, 2)]
 
 S, O = 2, 3  # シルバー（明・いぶし）
 
@@ -211,14 +213,14 @@ def stage9():
 
 def stage10():
     # オパール・クラウン: 遊色のまだら＋上に明るい銀の王冠
-    d = 17
+    d = 16
     g = grid(d)
     # 石（下寄りの円）
     c = set()
     for y in range(d):
         for x in range(d):
-            dx, dy = x + 0.5 - 8.5, y + 0.5 - 10.0
-            if dx * dx + dy * dy <= 6.6 * 6.6:
+            dx, dy = x + 0.5 - 8.0, y + 0.5 - 9.6
+            if dx * dx + dy * dy <= 6.2 * 6.2:
                 c.add((x, y))
     rng = 12345
     cols = [13, 11, 12, 13, 11, 5]
@@ -233,27 +235,26 @@ def stage10():
     put(g, ring(c), S)
     # 王冠（上部。石の縁に載せる）
     crown = [
-        "........S........",
-        "...S...SSS...S...",
-        "...SS..S8S..SS...",
-        "...SSS.SSS.SSS...",
-        "...SSSSSSSSSSS...",
-        "...OS8SSSSS8SO...",
-        "...OOOOOOOOOOO...",
+        ".......SS.......",
+        "..S...SSSS...S..",
+        "..SS..S88S..SS..",
+        "..SSS.SSSS.SSS..",
+        "..SSSSSSSSSSSS..",
+        "..OS8SSSSSS8SO..",
+        "..OOOOOOOOOOOO..",
     ]
     for y, row in enumerate(crown):
         for x, ch in enumerate(row):
             if ch in 'SO8':
                 g[y][x] = {'S': S, 'O': O, '8': 8}[ch]
-    g[9][5] = 4
-    g[10][4] = 4
+    g[9][4] = 4
+    g[10][3] = 4
     return g
 
 
 def stage11():
-    # 宝石入りシルバースカル（実在の製品の意匠に寄せない、素朴な形）
-    rows = [
-        "....................",
+    # 宝石入りシルバースカル（実在の製品の意匠に寄せない、素朴な形）。20 の絵の外側の空き 1 列・1 行を落として 18 にした
+    rows = [r[1:19] for r in [
         ".......SSSSSS.......",
         ".....SSSSSSSSSS.....",
         "....SSSSSSSSSSSS....",
@@ -273,8 +274,8 @@ def stage11():
         "......SOSOSOSS......",
         ".......SSSSSS.......",
         "....................",
-    ]
-    g = grid(20)
+    ][1:19]]
+    g = grid(18)
     m = {'S': S, 'O': O, '8': 8, '4': 4}
     for y, row in enumerate(rows):
         for x, ch in enumerate(row):
@@ -283,11 +284,54 @@ def stage11():
     return g
 
 
-STAGES = [stage1, stage2, stage3, stage4, stage5, stage6, stage7, stage8, stage9, stage10, stage11]
+def stage12():
+    # シルバーのドラゴン: 銀の体が輪になって自分の尾をくわえ（ウロボロス）、真ん中に真珠（青白）を抱く。
+    #   外側に背のうろこ、内側はいぶしの腹。頭は右上で左を向き、赤い目と角
+    d = 20
+    g = grid(d)
+    for y in range(d):
+        for x in range(d):
+            dx, dy = x + 0.5 - 10, y + 0.5 - 10
+            r = math.hypot(dx, dy)
+            a = math.degrees(math.atan2(dy, dx))  # 右 = 0、下 = 90、上 = −90
+            if r <= 4.4:
+                g[y][x] = 11                      # 真珠
+            elif 5.4 <= r <= 9.4 and not (-125 <= a <= -62):  # 体（上は頭と尾のすき間）
+                k = int((a + 180) / 15)
+                if r >= 8.4:
+                    g[y][x] = O if k % 2 else S   # 背のうろこ
+                elif r <= 6.4:
+                    g[y][x] = O                   # 腹（いぶし）
+                else:
+                    g[y][x] = S
+    for (x, y) in ((8, 7), (7, 8), (8, 8)):       # 真珠の照り
+        g[y][x] = 4
+    for (x, y) in ((12, 13), (13, 12), (11, 13), (13, 11)):  # 真珠の陰
+        g[y][x] = 5
+    head = [                                       # 左を向いた頭（x = 8〜17、y = 0〜7）
+        "......O.O.",
+        ".....OSOSO",
+        "..SSSSSSSS",
+        ".SSSSS8SSS",
+        "SS.4SSSSSO",
+        "...4SSSSO.",
+        "..OOSSSO..",
+        "....OSS...",
+    ]
+    for y, row in enumerate(head):
+        for x, ch in enumerate(row):
+            if ch in 'SO84':
+                g[y][x + 8] = {'S': S, 'O': O, '8': 8, '4': 4}[ch]
+    for (x, y, c) in ((6, 3, S), (7, 4, S), (5, 2, S), (4, 1, O), (6, 2, O)):  # 尾の先を口へ
+        g[y][x] = c
+    return g
+
+
+STAGES = [stage1, stage2, stage3, stage4, stage5, stage6, stage7, stage8, stage9, stage10, stage11, stage12]
 
 
 def art(stage):
-    """stage: 0〜10"""
+    """stage: 0〜11"""
     g = STAGES[stage]()
     assert len(g) == DIAM[stage], stage
     return g
@@ -344,7 +388,7 @@ def preview(path, scale=8):
     im = Image.new('RGB', (w * scale, h * scale), rgb8(0))
     px = im.load()
     x0 = 1
-    for s in range(11):
+    for s in range(len(DIAM)):
         for v, g in enumerate((art(s), tarnish(s, art(s)))):
             for y, row in enumerate(g):
                 for x, c in enumerate(row):

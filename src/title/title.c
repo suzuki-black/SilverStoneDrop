@@ -2,7 +2,7 @@
 #include "../res/sys.h"
 #include "music.h"
 
-extern const u8 *const stone_gfx[11 * 8]; /* [段階][いぶし 4][位置の偶奇]（常駐部） */
+extern const u8 *const stone_gfx[12 * 8]; /* [段階][いぶし 4][位置の偶奇]（常駐部） */
 
 static u8 in_prev;
 
@@ -133,7 +133,7 @@ static void title_main(void)
     }
     band_clear();
     band_text(1, 0, "HI-SCORE");
-    band_num(10, 0, g_rank[0], 5);
+    band_num(10, 0, g_rank[0], 6);
     band_text(18, 0, "MSX turbo R");
     copyright_on();
     in_prev = 0xFF;
@@ -159,12 +159,12 @@ static void title_main(void)
 static void result_main(void)
 {
     static const char *const ord[5] = {"1ST", "2ND", "3RD", "4TH", "5TH"};
-    static char num[6];
+    static char num[7];
     u16 t;
     u8 i;
     band_clear();
     band_text(1, 0, "YOUR SCORE");
-    band_num(12, 0, g_last_score, 5);
+    band_num(12, 0, g_last_score, 6);
     in_prev = 0xFF;
     for (t = 0; t < 600; t++) {
         wait_frame();
@@ -173,20 +173,20 @@ static void result_main(void)
         g_pen = 2;
         bb_text(30, 6, "RANKING");
         for (i = 0; i < 5; i++) {
-            u16 v = g_rank[i];
+            u32 v = g_rank[i];
             u8 k;
-            for (k = 5; k; k--) {
+            for (k = 6; k; k--) {
                 num[k - 1] = (char)('0' + v % 10);
                 v /= 10;
             }
-            num[5] = 0;
+            num[6] = 0;
             if (i == g_rank_new && (t & 16))
                 continue;
             g_pen = i == g_rank_new ? 14 : (i == 0 ? 11 : 3);
             bb_text(26, 14 + i * 7, ord[i]);
             bb_text(40, 14 + i * 7, num);
         }
-        stone_at(11, 2, 22);
+        stone_at(12, 2, 22);
         present(t < 2 ? 2 : 1);
         if (t > 30 && pressed())
             break;

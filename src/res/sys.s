@@ -53,6 +53,8 @@ pr_sdh:		.ds	1
 pr_ncol:	.ds	1
 st_cb8:		.ds	1
 st_y0:		.ds	1
+sc_left:	.ds	1
+st_big:		.ds	1
 pl_due:		.ds	1
 
 	.area	_CODE
@@ -454,18 +456,48 @@ _bb_stone::
 	ld	(st_y0), a
 	ld	b, (hl)
 	inc	hl
+	ld	a, b
+	and	a, #0x80
+	ld	(st_big), a		; 0x80 = 詰めた形
+	res	7, b
 1$:
 	push	bc
+	ld	a, (st_cb8)
+	ld	c, a
+	ld	a, (st_big)
+	or	a, a
 	ld	a, (st_y0)
+	jr	z, 2$
+	call	_stone_col
+	jr	3$
+2$:
+	call	sc_col1
+3$:
+	ld	a, (st_cb8)
+	add	a, #8
+	ld	(st_cb8), a
+	pop	bc
+	djnz	1$
+	ret
+
+; 詰めていない形の 1 列（y0, n, (and, or)×n）。引数と戻りは _stone_col と同じ
+sc_col1:
+	call	sc_setup
+	jr	sc_ao
+
+; _stone_col: 石の絵の 1 列（2 ブロック幅）を裏画面に書く。ゲームの _draw_stones からも呼ぶ
+;   A = 絵の上端の y、C = 列の番地の下位（x の偶数側 * 4）、HL = 列のデータ。戻り HL = 次の列。B・DE を壊す
+;   列の形（tools/gen_gfx.py の encode）: y0, n, (and, or)×n, m, or×m, k, (and, or)×k
+;   真ん中の m 行は 2 ブロックとも石で埋まっているので、マスクを持たずに書き込むだけ
+_stone_col::
+	call	sc_setup
+	call	sc_ao
+	call	sc_o
+	jr	sc_ao
+sc_setup:
 	add	a, (hl)
 	inc	hl
-	ld	b, a			; B = y
-	ld	c, (hl)			; C = 行数
-	inc	hl
-	ld	a, c
-	or	a, a
-	jr	z, 5$
-	ld	a, b
+	ld	b, a
 	rrca
 	rrca
 	rrca
@@ -474,10 +506,21 @@ _bb_stone::
 	ld	d, a
 	ld	a, b
 	and	a, #7
+	ld	b, a
+	add	a, c
 	ld	e, a
-	ld	a, (st_cb8)
-	add	a, e
-	ld	e, a
+	ld	a, #8
+	sub	a, b
+	ld	(sc_left), a		; この区切り（8 行）に残る行の数
+	ret
+sc_ao:
+	ld	c, (hl)
+	inc	hl
+	inc	c
+	dec	c
+	ret	z
+1$:
+	call	sc_take
 2$:
 	ld	a, (de)
 	and	a, (hl)
@@ -485,27 +528,58 @@ _bb_stone::
 	or	a, (hl)
 	inc	hl
 	ld	(de), a
-	inc	b
-	ld	a, b
-	and	a, #7
-	jr	z, 3$
 	inc	e
+	djnz	2$
+	call	sc_adv
+	inc	c
 	dec	c
-	jr	nz, 2$
-	jr	5$
-3$:
+	jr	nz, 1$
+	ret
+sc_o:
+	ld	c, (hl)
+	inc	hl
+	inc	c
+	dec	c
+	ret	z
+1$:
+	call	sc_take
+2$:
+	ld	a, (hl)
+	inc	hl
+	ld	(de), a
+	inc	e
+	djnz	2$
+	call	sc_adv
+	inc	c
+	dec	c
+	jr	nz, 1$
+	ret
+; B = min(残り, C)。C と残りから B を引く
+sc_take:
+	ld	a, (sc_left)
+	cp	a, c
+	jr	c, 1$
+	ld	a, c
+1$:
+	ld	b, a
+	ld	a, (sc_left)
+	sub	a, b
+	ld	(sc_left), a
+	ld	a, c
+	sub	a, b
+	ld	c, a
+	ret
+; 区切りを書き切ったら、次の区切り（1 つ下のページ）の頭へ
+sc_adv:
+	ld	a, (sc_left)
+	or	a, a
+	ret	nz
+	ld	a, #8
+	ld	(sc_left), a
 	ld	a, e
-	sub	a, #7
+	sub	a, #8
 	ld	e, a
 	inc	d
-	dec	c
-	jr	nz, 2$
-5$:
-	ld	a, (st_cb8)
-	add	a, #8
-	ld	(st_cb8), a
-	pop	bc
-	djnz	1$
 	ret
 
 ; ---------------------------------------------------------------------------

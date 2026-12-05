@@ -3,11 +3,14 @@
 
   gen_gfx.py game  out.s   ゲーム用（演出のスプライト）
   gen_gfx.py res   out.s   常駐部用（パレット・ブロック文字・小さな印・石と金槌の絵）
-  石の絵は 11段階 × いぶし 4段階 × 偶数/奇数の位置。ゲームとタイトルで共有する
+  石の絵は 12段階 × いぶし 4段階 × 偶数/奇数の位置。ゲームとタイトルで共有する
 
 石の描画データ（1つの絵、render の bb_stone が読む）:
   ncols
-  列ごとに: row0, nrows, (and, or) × nrows
+  列ごとに: row0, n, (and, or) × n
+  直径 10 以上の絵は詰めた形（ncols の最上位ビットが 1）で、列ごとに:
+    row0, n, (and, or) × n, m, or × m, k, (and, or) × k
+  （真ん中の m 行は 2 ブロックとも石で埋まっているので or だけ。描くのは常駐部の _stone_col）
   1列 = VRAM の 1 バイト = 横 2 ブロック。偶数の位置（parity 0）では列 k がブロック 2k, 2k+1、
   奇数の位置（parity 1）では 2k-1, 2k を受け持つ。左のブロックが上位 4 ビット。
   書き込みは new = (old & and) | or。
@@ -16,10 +19,14 @@ import sys
 import stones
 
 
+PACK_D = 10   # 直径がこれ以上の絵は詰めた形にする（小さい石は呼び出しの手間のほうが重いので詰めない）
+
+
 def encode(g, parity):
     d = len(g)
     ncols = (d + parity + 1) // 2
-    out = [ncols]
+    packed = d >= PACK_D
+    out = [ncols | (0x80 if packed else 0)]
     for k in range(ncols):
         bl = 2 * k - parity      # 上位4ビットのブロック
         br = bl + 1              # 下位4ビットのブロック
@@ -33,12 +40,33 @@ def encode(g, parity):
             rows.append((andm, orm))
         ys = [y for y, (a, o) in enumerate(rows) if a != 0xFF]
         if not ys:
-            out += [0, 0]
+            out += [0, 0, 0, 0] if packed else [0, 0]
             continue
-        y0, y1 = ys[0], ys[-1]
-        out += [y0, y1 - y0 + 1]
-        for y in range(y0, y1 + 1):
-            out += list(rows[y])
+        if not packed:
+            out += [ys[0], ys[-1] - ys[0] + 1]
+            for y in range(ys[0], ys[-1] + 1):
+                out += list(rows[y])
+            continue
+        seg = rows[ys[0]:ys[-1] + 1]
+        # 2 ブロックとも石で埋まった行がいちばん長く続くところを、マスク無しの 1 バイトにする
+        i0 = i1 = 0
+        i = 0
+        while i < len(seg):
+            j = i
+            while j < len(seg) and seg[j][0] == 0:
+                j += 1
+            if j - i > i1 - i0:
+                i0, i1 = i, j
+            i = j + 1
+        out.append(ys[0])
+        out.append(i0)
+        for r in seg[:i0]:
+            out += list(r)
+        out.append(i1 - i0)
+        out += [o for a, o in seg[i0:i1]]
+        out.append(len(seg) - i1)
+        for r in seg[i1:]:
+            out += list(r)
     return out
 
 
@@ -120,13 +148,13 @@ def db(lines, data):
 
 def stone_lines():
     """石の絵（常駐部に置き、ゲームとタイトルで共有）。
-    表 _stone_gfx: [段階 0〜10][いぶし 0〜3][偶数/奇数の位置] → 絵の番地。同じ絵は 1 つにまとめる。
+    表 _stone_gfx: [段階 0〜11][いぶし 0〜3][偶数/奇数の位置] → 絵の番地。同じ絵は 1 つにまとめる。
     _hammer_gfx: [偶数/奇数の位置]"""
     lines = []
     labels = []
     blobs = {}
     order = []
-    for s in range(11):
+    for s in range(len(stones.DIAM)):
         base = stones.art(s)
         for v in range(stones.TARN_LEVELS):
             g = stones.tarnish(s, base, v) if stones.has_tarnish(s) else base
@@ -278,8 +306,9 @@ def gen_res(out):
     db(lines, ic)
     lines.append('_stone_diam::')
     db(lines, stones.DIAM)
-    lines.append('_stone_score::')
-    db(lines, stones.SCORE)
+    lines.append('_stone_score::')  # u16（2^(n-1)）
+    for v in stones.SCORE:
+        lines.append('\t.dw\t%d' % v)
     lines.append('_band_font::')
     db(lines, bandfont_bytes())
     lines += stone_lines()

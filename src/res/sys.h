@@ -74,8 +74,8 @@ extern const u8 palette[32];
 extern const u8 bfont[64 * 5];
 extern const u8 band_font[]; /* 帯の文字: (文字コード, 8 バイト) の並び、0 で終わり */
 extern const u8 stone_icon[22];
-extern const u8 stone_diam[11];
-extern const u8 stone_score[11];
+extern const u8 stone_diam[12];
+extern const u16 stone_score[12]; /* その段階の石ができたときの点 2^(n-1)（docs/決定記録.md 2026-12-05） */
 
 /* scr.c — 画面 */
 void scr_init(void);
@@ -83,7 +83,7 @@ void bb_rect(u8 x, u8 y, u8 w, u8 h);         /* 色は g_pen */
 void bb_text(u8 x, u8 y, const char *s);       /* 3×5 のブロック文字、色は g_pen。1 文字 = 横 4 ブロック */
 void bb_icon(u8 x, u8 y, u8 stage);            /* 3×3 の小さな印 */
 void band_text(u8 x, u8 y, const char *s);     /* 上の帯（SCREEN 1）に文字 */
-void band_num(u8 x, u8 y, u16 v, u8 digits);
+void band_num(u8 x, u8 y, u32 v, u8 digits);
 void spr_clear(void);
 void spr_flush(void);                          /* g_sat を VRAM へ */
 extern u8 g_sat[4 * 8 + 1];
@@ -100,8 +100,8 @@ void snd_silence(void);
 /* main.c */
 u8 rnd8(void);
 void rnd_seed(u16 s);
-extern u16 g_score, g_last_score;
-extern u16 g_rank[5];
+extern u32 g_score, g_last_score; /* 6 桁（999999 で止める） */
+extern u32 g_rank[5];
 extern u8 g_rank_new;   /* 今回の得点が入った順位（0〜4）、入らなければ 0xFF */
 
 /* ページ2 のモジュールの入口（src/game/modhead.s・src/title/modhead.s） */
