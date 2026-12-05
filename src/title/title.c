@@ -46,6 +46,65 @@ static u8 pressed(void)
     return e & IN_A;
 }
 
+/* 著作権表示: DROP と石の絵の間に、2 倍に拡大したスプライト 3 枚（96×32 ドット）で出す。
+ *   ブロックの文字（1 文字 4 ブロック幅）では 1 行に収まらないので、半分の細かさのスプライトで描く */
+#define CP_X 80   /* 左端（ドット） */
+#define CP_Y 104  /* 上端（ドット）。DROP の影の下（96）と石の絵の上（140）の間 */
+#define CP_COL 2  /* SILVER STONE と同じ銀 */
+static u8 cpat[96];
+static const u8 cp_mark[7] = {0x7C, 0x82, 0xBA, 0xA2, 0xBA, 0x82, 0x7C}; /* ©（7×7） */
+
+static void cp_plot(u8 x, u8 y)
+{
+    cpat[(x >> 4) * 32 + ((x >> 3) & 1) * 16 + y] |= 0x80 >> (x & 7);
+}
+
+static void cp_text(u8 x, u8 y, const char *s)
+{
+    u8 i, j, bits;
+    while (*s) {
+        const u8 *f = bfont + ((u8)*s++ - 0x20) * 5;
+        for (j = 0; j < 5; j++) {
+            bits = f[j];
+            for (i = 0; i < 3; i++)
+                if (bits & (4 >> i))
+                    cp_plot(x + i, y + j);
+        }
+        x += 4;
+    }
+}
+
+static void copyright_on(void)
+{
+    u8 i, j;
+    for (i = 0; i < 96; i++)
+        cpat[i] = 0;
+    for (j = 0; j < 7; j++)
+        for (i = 0; i < 7; i++)
+            if (cp_mark[j] & (0x80 >> i))
+                cp_plot(11 + i, j);
+    cp_text(21, 1, "2026");
+    cp_text(0, 9, "SUZUKI-BLACK");
+    spr_clear();
+    for (i = 0; i < 3; i++) {
+        u8 *p = g_sat + i * 4;
+        spr_pattern(i, cpat + i * 32);
+        p[0] = CP_Y - 1;
+        p[1] = CP_X + i * 32;
+        p[2] = i * 4;
+        p[3] = CP_COL;
+    }
+    spr_flush();
+    g_r1x = 1; /* 次の割り込みから拡大 */
+}
+
+static void copyright_off(void)
+{
+    g_r1x = 0;
+    spr_clear();
+    spr_flush();
+}
+
 static void title_main(void)
 {
     static u8 pic[1536];
@@ -76,6 +135,7 @@ static void title_main(void)
     band_text(1, 0, "HI-SCORE");
     band_num(10, 0, g_rank[0], 5);
     band_text(18, 0, "MSX turbo R");
+    copyright_on();
     in_prev = 0xFF;
     for (t = 0;; t++) {
         wait_frame();
@@ -84,16 +144,15 @@ static void title_main(void)
             bgm_play(1);
         }
         bb_copy(pic);
-        if (t & 32) {
-            g_pen = 14;
-            bb_text(12, 27, "PUSH SPACE");
-        }
+        if ((t & 31) == 0) /* 帯の 2 行目で点滅（DROP の下は著作権表示に使う） */
+            band_text(9, 1, (t & 32) ? "PUSH SPACE KEY" : "              ");
         present(t < 2 ? 2 : 1);
         if (pressed())
             break;
     }
     rnd_seed(g_tick ^ timer_now());
     bgm_play(0);
+    copyright_off();
     band_clear();
 }
 

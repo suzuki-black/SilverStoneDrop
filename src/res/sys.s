@@ -28,8 +28,18 @@ _backbuf	== 0xC100		; 裏画面 1536 バイト（VRAM のパターンジェネ�
 	out	(0x99), a
 	.endm
 
+	; R#1 は g_r1x（スプライトの拡大 MAG = 1）を足して書く
+	.macro	VREG1	val
+	ld	a, (_g_r1x)
+	or	a, val
+	out	(0x99), a
+	ld	a, #0x81
+	out	(0x99), a
+	.endm
+
 	.area	_DATA
 _g_tick::	.ds	2	; 垂直帰線ごとに +1
+_g_r1x::	.ds	1	; R#1 に足すビット（1 = スプライトを 2 倍に拡大。タイトルの著作権表示が使う）
 _g_front::	.ds	1	; 下の帯で表示しているパターンジェネレータ（R#4 = 0 / 1）
 _g_flip_req::	.ds	1	; 1 = 次の分割で g_flip_to を表示する
 _g_flip_to::	.ds	1
@@ -92,14 +102,14 @@ hkeyi:
 	ld	a, #0x84
 	out	(0x99), a
 	VREG	#R2_MC, 2
-	VREG	#R1_MC, 1
+	VREG1	#R1_MC
 9$:
 	VREG	#0, 15
 	ret
 
 ; 垂直帰線: 上の帯を SCREEN 1 にする（表示の外なので順番は問わない）
 htimi:
-	VREG	#R1_TXT, 1
+	VREG1	#R1_TXT
 	VREG	#R2_TXT, 2
 	VREG	#R4_TXT, 4
 	ld	hl, (_g_tick)
@@ -117,7 +127,7 @@ _vdp_split_on::
 	di
 	VREG	#SPLIT_LINE, 19
 	VREG	#R0_VAL, 0
-	VREG	#R1_TXT, 1
+	VREG1	#R1_TXT
 	ei
 	ret
 
@@ -729,11 +739,11 @@ pl_to_mc:
 	ld	a, #0x84
 	out	(0x99), a
 	VREG	#R2_MC, 2
-	VREG	#R1_MC, 1
+	VREG1	#R1_MC
 	ret
 
 pl_to_txt:
-	VREG	#R1_TXT, 1
+	VREG1	#R1_TXT
 	VREG	#R2_TXT, 2
 	VREG	#R4_TXT, 4
 	ret
