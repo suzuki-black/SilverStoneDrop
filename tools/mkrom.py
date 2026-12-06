@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 """ASCII8 メガロムを組み立てる（指示書 3章）。
 
-  mkrom.py out.rom boot.ihx res.ihx game.ihx title.ihx pcm.bin
+  mkrom.py out.rom boot.ihx res.ihx game.ihx title.ihx pcm.bin theme0.bin theme1.bin
 
   bank 0      boot.ihx（0x4000〜0x5FFF）
-  bank 2-3    res.ihx（0x4000〜0x7FFF）  → 常駐部
+  bank 2-3    res.ihx（0x4000〜THEME_A）  → 常駐部（THEME_A から後ろはテーマの塊。src/res/mem.inc）
   bank 4-5    game.ihx（0x8000〜0xBFFF） → ゲーム
   bank 6-7    title.ihx（0x8000〜0xBFFF）→ タイトル・結果
   bank 8-11   pcm.bin（32KB = 2 セグメント）
+  bank 12-15  theme0.bin・theme1.bin（16KB ずつ。tools/gen_gfx.py themes）
   残りは 0xFF。全体 256KB（32 バンク）。番地の並びは src/res/mem.inc と合わせる。
 """
 import sys
+
+THEME_A = 0x5C00  # src/res/mem.inc と同じ値
 
 ROM_SIZE = 256 * 1024
 
@@ -40,19 +43,23 @@ def load_ihx(path, lo, hi, name):
     return bytes(img)
 
 
-def main(out, boot, res, game, title, pcm):
+def main(out, boot, res, game, title, pcm, theme0, theme1):
     rom = bytearray(b'\xFF' * ROM_SIZE)
 
     def put(bank, data):
         rom[bank * 0x2000:bank * 0x2000 + len(data)] = data
 
     put(0, load_ihx(boot, 0x4000, 0x6000, 'boot'))
-    put(2, load_ihx(res, 0x4000, 0x8000, 'res'))
+    put(2, load_ihx(res, 0x4000, THEME_A, 'res'))
     put(4, load_ihx(game, 0x8000, 0xC000, 'game'))
     put(6, load_ihx(title, 0x8000, 0xC000, 'title'))
     p = open(pcm, 'rb').read()
     assert len(p) == 0x8000
     put(8, p)
+    for k, f in enumerate((theme0, theme1)):
+        t = open(f, 'rb').read()
+        assert len(t) == 0x4000
+        put(12 + 2 * k, t)
     open(out, 'wb').write(rom)
     print('mkrom: %s（%dKB）' % (out, len(rom) // 1024))
 

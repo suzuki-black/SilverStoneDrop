@@ -11,6 +11,10 @@
   1 バーナー＋研磨（12段階目の誕生）
   2 金床の響き（タイトル・ゲームオーバー）
   3 タイトルの声「Silver Stone Drop!」
+  4 通知の「ぴこん」（MERGE MODE の 0 の代わり。指示書 13.4: 通知音のような短い音を自作する）
+  5 リリースの上がっていく和音（MERGE MODE の 1 の代わり）
+  6 マージの和音（MERGE MODE の 2 の代わり）
+テーマごとの読み替えはテーマの塊の _theme_pcm（tools/gen_gfx.py）。
 """
 import math
 import random
@@ -88,7 +92,54 @@ def voice():
     return open(path, 'rb').read()
 
 
-SOUNDS = [hammer, burner, anvil, voice]
+def bell(f, t):
+    """やわらかいベル: 基音と、少し高めの部分音"""
+    return math.sin(2 * math.pi * f * t) * 0.7 + math.sin(2 * math.pi * f * 2.0 * t) * 0.2 \
+        + math.sin(2 * math.pi * f * 3.0 * t) * 0.08
+
+
+def notify():
+    """通知の「ぴこん」: 2 つのベルの音（E6 → A6）"""
+    n = int(RATE * 0.26)
+    out = []
+    for i in range(n):
+        t = i / RATE
+        v = bell(1319, t) * math.exp(-18 * t) if t < 0.09 else 0.0
+        if t >= 0.07:
+            tt = t - 0.07
+            v += bell(1760, tt) * math.exp(-12 * tt)
+        out.append(v * 0.75)
+    return out
+
+
+def release():
+    """リリースの上がっていく和音（C6 E6 G6 C7）"""
+    n = int(RATE * 0.46)
+    out = []
+    for i in range(n):
+        t = i / RATE
+        v = 0.0
+        for k, f in enumerate((1047, 1319, 1568, 2093)):
+            t0 = k * 0.06
+            if t >= t0:
+                v += bell(f, t - t0) * math.exp(-7 * (t - t0)) * 0.45
+        out.append(v)
+    return out
+
+
+def merged():
+    """マージの和音（C5 E5 G5 をいっしょに、ゆっくり消える）"""
+    n = int(RATE * 0.5)
+    out = []
+    for i in range(n):
+        t = i / RATE
+        v = sum(bell(f, t) for f in (523, 659, 784)) * math.exp(-5 * t) * 0.35
+        v *= min(1.0, t / 0.01)
+        out.append(v)
+    return out
+
+
+SOUNDS = [hammer, burner, anvil, voice, notify, release, merged]
 NSEG = 2
 
 

@@ -43,6 +43,7 @@ static void rank_insert(u32 s)
 void main(void)
 {
     sys_install();
+    theme_set(0); /* テーマの塊のうちページ3 の B は起動時には空なので、必ず写す */
     scr_init();
     snd_init();
     vdp_split_on();

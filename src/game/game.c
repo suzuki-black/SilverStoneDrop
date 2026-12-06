@@ -33,7 +33,7 @@
 extern const u8 *const stone_gfx[12 * 8]; /* [段階][いぶし 4][位置の偶奇]（常駐部） */
 extern const u8 *const hammer_gfx[2];
 extern const u8 *const crucible_gfx[2];
-extern const u8 spr_pats[3 * 32];
+extern const u8 spr_pats[32]; /* デッドラインの警告。合体のエフェクト 2 コマはテーマの塊（theme_spk） */
 void field_clear(void); /* fast.s */
 
 /* 自動プレイ・計測（tools/test.tcl が書き換える・読む） */
@@ -239,14 +239,21 @@ static void pop_render(u8 slot, u16 val)
     u8 t = 0;
     for (k = 0; k < 64; k++)
         pat[k] = 0;
-    if (val < 1000)
-        s[n++] = '+'; /* 4 桁（1000 以上）は + を省いて 4 文字に収める */
     do {
         tmp[t++] = (char)('0' + val % 10);
         val /= 10;
     } while (val && t < 4);
-    while (t)
-        s[n++] = tmp[--t];
+    /* 4 文字に収める: 「+」と、テーマの後ろの文字（MERGE MODE は L = lines。docs/決定記録.md 2026-12-06）を
+       付けられるだけ付ける。+16L、256L、4096 のようになる */
+    {
+        u8 suf = theme_par[1] && t < 4;
+        if (t + suf < 4)
+            s[n++] = '+';
+        while (t)
+            s[n++] = tmp[--t];
+        if (suf)
+            s[n++] = (char)theme_par[1];
+    }
     for (k = 0; k < n && k < 4; k++) {
         const u8 *g = bfont + (s[k] - 0x20) * 5;
         for (j = 0; j < 5; j++) {
@@ -320,9 +327,9 @@ static void spr_update(void)
         spr_set(0, 150, 20, 2, 15);
     for (k = 0; k < 2; k++) {
         if (pop_t[k]) {
-            u8 c = 14;
+            u8 c = theme_par[0]; /* テーマ: 得点の表示の色 */
             if (pop_big[k])
-                c = (frame & 4) ? 15 : ((frame & 2) ? 4 : 14);
+                c = (frame & 4) ? 15 : ((frame & 2) ? 4 : c);
             if (pop_t[k] > 8 || (frame & 2)) {
                 spr_set(1 + k * 2, pop_x[k], pop_y[k], 3 + k * 2, c);
                 spr_set(2 + k * 2, pop_x[k] + 16, pop_y[k], 4 + k * 2, c);
@@ -337,7 +344,7 @@ static void spr_update(void)
     for (k = 0; k < 3; k++) {
         if (spk_t[k]) {
             if (spk_t[k] <= 10)
-                spr_set(5 + k, spk_x[k], spk_y[k], spk_t[k] > 4 ? 0 : 1, (spk_t[k] & 2) ? 4 : 11);
+                spr_set(5 + k, spk_x[k], spk_y[k], spk_t[k] > 4 ? 0 : 1, theme_par[(spk_t[k] & 2) ? 2 : 3]);
             if (!paused)
                 spk_t[k]--;
         }
@@ -801,12 +808,20 @@ static void game_init(void)
     tarn_cnt = g_tarn_go = 0;
     g_frames = g_steps = 0;
     for (i = 0; i < 3; i++)
-        spr_pattern(i, spr_pats + i * 32);
+        spr_pattern(i, i < 2 ? theme_spk + i * 32 : spr_pats);
     panel_cnt = 0;
     field_init();
     band_init();
     band_score();
     in_prev = 0xFF;
+}
+
+static u8 slen(const u8 *p)
+{
+    u8 n = 0;
+    while (p[n])
+        n++;
+    return n;
 }
 
 static void game_over_show(void)
@@ -824,9 +839,16 @@ static void game_over_show(void)
         wait_frame();
         draw();
         g_pen = 0;
-        bb_rect(4, 23, 36, 9);
-        g_pen = 15;
-        bb_text(6, 25, "GAME OVER");
+        if (theme_over[10]) { /* テーマ: ゲームオーバーの文字が 2 行（MERGE MODE の TOO MANY / OPEN PRS） */
+            bb_rect(4, 20, 36, 15);
+            g_pen = 15;
+            bb_text(6 + (9 - slen(theme_over)) * 2, 22, (const char *)theme_over);
+            bb_text(6 + (9 - slen(theme_over + 10)) * 2, 28, (const char *)theme_over + 10);
+        } else {
+            bb_rect(4, 23, 36, 9);
+            g_pen = 15;
+            bb_text(6 + (9 - slen(theme_over)) * 2, 25, (const char *)theme_over);
+        }
         present(0);
         spr_update();
         if (t == 40)

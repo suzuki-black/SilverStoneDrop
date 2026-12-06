@@ -15,7 +15,11 @@
   奇数の位置（parity 1）では 2k-1, 2k を受け持つ。左のブロックが上位 4 ビット。
   書き込みは new = (old & and) | or。
 """
+import os
+import re
 import sys
+
+import gen_music
 import stones
 
 
@@ -146,51 +150,10 @@ def db(lines, data):
         lines.append('\t.db\t' + ', '.join('0x%02X' % b for b in data[i:i + 16]))
 
 
-def stone_lines():
-    """石の絵（常駐部に置き、ゲームとタイトルで共有）。
-    表 _stone_gfx: [段階 0〜11][いぶし 0〜3][偶数/奇数の位置] → 絵の番地。同じ絵は 1 つにまとめる。
-    _hammer_gfx・_crucible_gfx: [偶数/奇数の位置]"""
-    lines = []
-    labels = []
-    blobs = {}
-    order = []
-    for s in range(len(stones.DIAM)):
-        base = stones.art(s)
-        for v in range(stones.TARN_LEVELS):
-            g = stones.tarnish(s, base, v) if stones.has_tarnish(s) else base
-            for p in range(2):
-                data = tuple(encode(g, p))
-                if data not in blobs:
-                    blobs[data] = 'sg_%d_%d_%d' % (s, v, p)
-                    order.append(data)
-                labels.append(blobs[data])
-    lines.append('_stone_gfx::')
-    for lab in labels:
-        lines.append('\t.dw\t' + lab)
-    lines.append('_hammer_gfx::')
-    lines.append('\t.dw\thg_0, hg_1')
-    lines.append('_crucible_gfx::')
-    lines.append('\t.dw\tcg_0, cg_1')
-    total = 2 * len(labels) + 8
-    for data in order:
-        lines.append(blobs[data] + ':')
-        db(lines, list(data))
-        total += len(data)
-    for name, g in (('hg', stones.HAMMER), ('cg', stones.CRUCIBLE)):
-        for p in range(2):
-            data = encode(g, p)
-            lines.append('%s_%d:' % (name, p))
-            db(lines, data)
-            total += len(data)
-    print('gen_gfx stones: %d bytes' % total)
-    return lines
-
-
 def gen_sprites(out):
     lines = ['; tools/gen_gfx.py が生成。手で編集しない', '\t.module\tgfx_game', '\t.area\t_CODE']
-    lines.append('_spr_pats::')
-    for pat in SPRITES:
-        db(lines, sprite16(pat))
+    lines.append('_spr_pats::')  # 0: デッドラインの警告。合体のエフェクト（2 コマ）はテーマの塊（_theme_spk）
+    db(lines, sprite16(WARN))
     open(out, 'w').write('\n'.join(lines) + '\n')
 
 
@@ -217,6 +180,8 @@ FONT = {
     '+': ['...', '.#.', '###', '.#.', '...'], '-': ['...', '...', '###', '...', '...'],
     '!': ['.#.', '.#.', '.#.', '...', '.#.'], '.': ['...', '...', '...', '...', '.#.'],
     ':': ['...', '.#.', '...', '.#.', '...'], ' ': ['...'] * 5,
+    '<': ['..#', '.#.', '#..', '.#.', '..#'], '>': ['#..', '.#.', '..#', '.#.', '#..'],
+    '/': ['..#', '..#', '.#.', '#..', '#..'],
 }
 
 
@@ -287,13 +252,8 @@ def font_bytes(ch):
 
 
 def gen_res(out):
+    """常駐部に置く、テーマに関係しないデータ。テーマごとのもの（パレット・石の絵・効果音など）は gen_themes"""
     lines = ['; tools/gen_gfx.py が生成。手で編集しない', '\t.module\tgfx_res', '\t.area\t_CODE']
-    # パレット: 32 バイト（R#16 からの順。0RRR0BBB, 00000GGG）
-    pal = []
-    for (r, g, b) in stones.PALETTE:
-        pal += [(r << 4) | b, g]
-    lines.append('_palette::')
-    db(lines, pal)
     # ブロック文字: ASCII 0x20〜0x5F の 64 文字 × 5 バイト
     data = []
     for c in range(0x20, 0x60):
@@ -301,12 +261,6 @@ def gen_res(out):
         data += font_bytes(ch) if ch in FONT else [0] * 5
     lines.append('_bfont::')
     db(lines, data)
-    # 進化表の印: 段階ごとに (本体, 枠)
-    ic = []
-    for (body, fr) in stones.ICON:
-        ic += [body, fr if fr is not None else body]
-    lines.append('_stone_icon::')
-    db(lines, ic)
     lines.append('_stone_diam::')
     db(lines, stones.DIAM)
     lines.append('_stone_score::')  # u16（2^(n-1)）
@@ -314,9 +268,154 @@ def gen_res(out):
         lines.append('\t.dw\t%d' % v)
     lines.append('_band_font::')
     db(lines, bandfont_bytes())
-    lines += stone_lines()
     open(out, 'w').write('\n'.join(lines) + '\n')
     print('gen_gfx res: ok')
+
+
+# ---------------------------------------------------------------- テーマ（指示書 13章、docs/決定記録.md 2026-12-06）
+# テーマ 1 つ = パレット・進化表の印・石と道具の絵・合体のエフェクト・効果音・得点の表示・ゲームオーバーの文字。
+# 塊は 2 か所に分けて置く（番地は src/res/mem.inc の THEME_A / THEME_B）。切り替えは常駐部の theme_set が
+# テーマのセグメント（ROM のバンク → マッパー）から写す。前の固定部分の番地はどのテーマでも同じ（themesyms.s）。
+
+def mem_inc():
+    v = {}
+    for line in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'src', 'res', 'mem.inc')):
+        m = re.match(r'(THEME_\w+)\s*=\s*(0x[0-9A-Fa-f]+|\d+)', line)
+        if m:
+            v[m.group(1)] = int(m.group(2), 0)
+    return v
+
+
+def text_bytes(t, n):
+    b = [ord(c) for c in t][:n - 1]
+    return b + [0] * (n - len(b))
+
+
+def theme_jewel():
+    def tarn(s, g, v):
+        return stones.tarnish(s, g, v) if stones.has_tarnish(s) else g
+    return dict(name='JEWEL', palette=stones.PALETTE, icon=stones.ICON, art=stones.art, tarnish=tarn,
+                levels=stones.TARN_LEVELS, tools=(stones.HAMMER, stones.CRUCIBLE), spark=(STAR, STAR2),
+                pop_col=14, pop_suffix=0, spk_cols=(4, 11), pcm=(0, 1, 2, 3), over=('GAME OVER', ''),
+                sfx=gen_music.SFX)
+
+
+def theme_pr():
+    import theme_pr as t
+    return dict(name='MERGE MODE', palette=t.PALETTE, icon=t.ICON, art=t.art, tarnish=t.tarnish,
+                levels=t.TARN_LEVELS, tools=(t.REVERT, t.CLOSE_ALL), spark=(t.SPARK, t.SPARK2),
+                pop_col=t.GREEN, pop_suffix=ord('L'), spk_cols=(t.PURPLE, t.BLUE), pcm=(4, 5, 6, 3),
+                over=('TOO MANY', 'OPEN PRS'), sfx=gen_music.SFX_PR)
+
+
+THEMES = [theme_jewel, theme_pr]
+
+
+def build_theme(th, mem):
+    """塊を作る。戻り値: (16KB のセグメントの中身, {記号: 番地})"""
+    # 固定部分（どのテーマでも同じ並び）: (記号, バイト列 or ('ptr', [ラベル…]))
+    pal = []
+    for (r, g, b) in th['palette']:
+        pal += [(r << 4) | b, g]
+    ic = []
+    for (body, fr) in th['icon']:
+        ic += [body, fr if fr is not None else body]
+    fixed = [
+        ('_palette', pal),                                            # 32: R#16 からの順（0RRR0BBB, 00000GGG）
+        ('_stone_icon', ic),                                          # 24: 段階ごとに (本体, 枠)
+        ('_theme_spk', sprite16(th['spark'][0]) + sprite16(th['spark'][1])),  # 64: 合体のエフェクト 2 コマ
+        ('_theme_par', [th['pop_col'], th['pop_suffix'], th['spk_cols'][0], th['spk_cols'][1], 0, 0, 0, 0]),
+        ('_theme_pcm', list(th['pcm'])),                              # 4: PCM の番号の読み替え
+        ('_theme_over', text_bytes(th['over'][0], 10) + text_bytes(th['over'][1], 10)),
+        ('_theme_name', text_bytes(th['name'], 12)),
+    ]
+    blobs = {}   # 中身 → ラベル
+    order = []
+    labels = []
+    for s in range(len(stones.DIAM)):
+        base = th['art'](s)
+        assert len(base) == stones.DIAM[s], (th['name'], s)
+        for v in range(th['levels']):
+            g = th['tarnish'](s, base, v)
+            for p in range(2):
+                data = tuple(encode(g, p))
+                if data not in blobs:
+                    blobs[data] = 'sg_%d_%d_%d' % (s, v, p)
+                    order.append(data)
+                labels.append(blobs[data])
+    tools_lab = []
+    for k, g in enumerate(th['tools']):
+        for p in range(2):
+            data = tuple(encode(g, p))
+            if data not in blobs:
+                blobs[data] = 'tg_%d_%d' % (k, p)
+                order.append(data)
+            tools_lab.append(blobs[data])
+    sfx_lab = []
+    for k in gen_music.SFX_ORDER:
+        data = tuple(th['sfx'][k])
+        if data not in blobs:
+            blobs[data] = 'sfx_%s' % k.lower()
+            order.append(data)
+        sfx_lab.append(blobs[data])
+    fixed += [('_stone_gfx', ('ptr', labels)), ('_hammer_gfx', ('ptr', tools_lab[0:2])),
+              ('_crucible_gfx', ('ptr', tools_lab[2:4])), ('_sfx_tab', ('ptr', sfx_lab))]
+    # 番地を割り当てる: 固定部分は B の頭から。中身は B の残り → A の順に、入るところへ
+    regions = [[mem['THEME_B'], mem['THEME_B_SIZE'], 0], [mem['THEME_A'], mem['THEME_A_SIZE'], 0]]
+    addr = {}
+    for sym, d in fixed:
+        n = 2 * len(d[1]) if isinstance(d, tuple) else len(d)
+        addr[sym] = regions[0][0] + regions[0][2]
+        regions[0][2] += n
+    assert regions[0][2] <= regions[0][1], 'theme: 固定部分が B に入らない'
+    for data in order:
+        for r in regions:
+            if r[2] + len(data) <= r[1]:
+                addr[blobs[data]] = r[0] + r[2]
+                r[2] += len(data)
+                break
+        else:
+            raise SystemExit('theme %s: 入りきらない（A %d / B %d）' % (th['name'], regions[1][2], regions[0][2]))
+    mem_img = {}
+
+    def put_bytes(a, bs):
+        for i, b in enumerate(bs):
+            mem_img[a + i] = b
+    for sym, d in fixed:
+        if isinstance(d, tuple):
+            ws = []
+            for lab in d[1]:
+                ws += [addr[lab] & 0xFF, addr[lab] >> 8]
+            put_bytes(addr[sym], ws)
+        else:
+            put_bytes(addr[sym], d)
+    for data in order:
+        put_bytes(addr[blobs[data]], list(data))
+    # セグメントの中身: 0x0000〜 = A、THEME_A_SIZE〜 = B（theme_set が写す並び）
+    seg = bytearray(b'\xFF' * 0x4000)
+    for a, b in mem_img.items():
+        if mem['THEME_A'] <= a < mem['THEME_A'] + mem['THEME_A_SIZE']:
+            seg[a - mem['THEME_A']] = b
+        else:
+            seg[mem['THEME_A_SIZE'] + a - mem['THEME_B']] = b
+    print('gen_gfx theme %-10s A %5d / %5d  B %4d / %4d バイト' % (th['name'], regions[1][2], regions[1][1],
+                                                               regions[0][2], regions[0][1]))
+    return bytes(seg), {k: v for k, v in addr.items() if k.startswith('_')}
+
+
+def gen_themes(outdir):
+    mem = mem_inc()
+    syms = None
+    for k, f in enumerate(THEMES):
+        seg, sy = build_theme(f(), mem)
+        open(os.path.join(outdir, 'theme%d.bin' % k), 'wb').write(seg)
+        if syms is None:
+            syms = sy
+        assert sy == syms, 'テーマで固定部分の番地が違う'
+    lines = ['; tools/gen_gfx.py が生成。手で編集しない。テーマの塊の固定部分の番地', '\t.module\tthemesyms']
+    for k, v in syms.items():
+        lines.append('%s == 0x%04X' % (k, v))
+    open(os.path.join(outdir, 'themesyms.s'), 'w').write('\n'.join(lines) + '\n')
 
 
 if __name__ == '__main__':
@@ -325,3 +424,5 @@ if __name__ == '__main__':
         gen_res(out)
     elif kind == 'game':
         gen_sprites(out)
+    elif kind == 'themes':
+        gen_themes(out)

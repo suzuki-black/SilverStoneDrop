@@ -14,6 +14,8 @@ typedef unsigned long u32;
 #define SEG_TITLE 3
 #define SEG_PCM 4
 #define SEG_PCM2 5
+#define SEG_THEME0 6 /* テーマの塊（src/res/mem.inc） */
+#define SEG_THEME1 7
 #define V_SEGS (*(volatile u8 *)0xC002)
 
 /* src/res/vdp.inc と同じ値 */
@@ -70,10 +72,18 @@ void pcm_play(u8 id);
 #define POS(x, y) ((u16)(x) | ((u16)(y) << 8))
 
 /* 生成したデータ（tools/gen_gfx.py res） */
-extern const u8 palette[32];
+extern const u8 palette[32];       /* ここから下の「テーマ」の印のものは、テーマの塊（src/res/mem.inc・tools/gen_gfx.py） */
+extern const u8 theme_spk[64];     /* テーマ: 合体のエフェクトのスプライト 2 コマ */
+extern const u8 theme_par[8];      /* テーマ: 得点の表示の色、得点の後ろに付ける文字（0 = なし）、エフェクトの色 2 つ */
+extern const u8 theme_over[20];    /* テーマ: ゲームオーバーの文字 2 行（10 バイトずつ、0 で終わり） */
+extern const char theme_name[12];  /* テーマ: 名前（コンフィグ画面に出す） */
+extern u8 g_theme;                 /* いまのテーマ（0 = 宝石版、1 = MERGE MODE） */
+#define NTHEME 2
+void theme_set(u8 t);              /* テーマの塊を写す。あとで pal_load() */
+void pal_load(void);
 extern const u8 bfont[64 * 5];
 extern const u8 band_font[]; /* 帯の文字: (文字コード, 8 バイト) の並び、0 で終わり */
-extern const u8 stone_icon[22];
+extern const u8 stone_icon[24];  /* テーマ */
 extern const u8 stone_diam[12];
 extern const u16 stone_score[12]; /* その段階の石ができたときの点 2^(n-1)（docs/決定記録.md 2026-12-05） */
 

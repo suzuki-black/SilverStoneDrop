@@ -14,6 +14,17 @@ static const u8 ct1[32] = {
     0xE0, 0xE0, 0xE0, 0xE0, 0xE0, 0xE0, 0xE0, 0xE0, 0xE0, 0xE0, 0xE0, 0xE0,
 };
 
+/* パレットをいまのテーマの値にする（テーマを切り替えたあとにも呼ぶ） */
+void pal_load(void)
+{
+    u8 r;
+    vdp_reg(16, 0);
+    __asm__("di");
+    for (r = 0; r < 32; r++)
+        port_pal = palette[r];
+    __asm__("ei");
+}
+
 void scr_init(void)
 {
     static u8 row[32];
@@ -34,11 +45,7 @@ void scr_init(void)
     vdp_reg(14, 0);
     vdp_reg(23, 0);
 
-    vdp_reg(16, 0);
-    __asm__("di");
-    for (r = 0; r < 32; r++)
-        port_pal = palette[r];
-    __asm__("ei");
+    pal_load();
 
     g_len = 0x4000;
     vram_fill(0, 0);

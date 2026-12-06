@@ -198,6 +198,19 @@ SFX['START'] = sfx('c5.1 e5.1 g5.1 c6.3', inst=0x01)
 SFX['WARN'] = sfx('a5.1 r.1', inst=0x72)
 SFX_ORDER = ['DROP'] + ['MERGE%d' % i for i in range(2, 12)] + ['HAMMER', 'BONUS', 'OVER', 'PAUSE', 'START', 'WARN']
 
+# テーマ 1（MERGE MODE、PR 版）の効果音。並びは SFX_ORDER と同じ（docs/決定記録.md 2026-12-06）。
+# 通知音のような短い音を、シンセサイザーとハープシコードの音色で作る（指示書 13.4: 自作すること）
+SFX_PR = {
+    'DROP': sfx('c6.1', inst=0xA3),                                   # コミットの「ぽっ」
+    'HAMMER': sfx('g6.1 e6.1 c6.2', inst=0xA0),                       # revert: 下がる 3 音
+    'BONUS': sfx('c6.1 g6.1 c7.1 e7.1 g7.1 c8.4', inst=0xB0),         # リリース
+    'OVER': sfx('c5.2 r.1 c5.2 r.1 c5.6', inst=0x73),                 # ビルド失敗のブザー
+    'PAUSE': SFX['PAUSE'], 'START': SFX['START'], 'WARN': SFX['WARN'],
+}
+for st in range(2, 12):  # 合体: 通知の「ぴこん」（2 音。小さいほど高い）
+    base = 96 - st * 2
+    SFX_PR['MERGE%d' % st] = sfx('%s.1 %s.2' % (name(base), name(base + 5)), inst=0xB1)
+
 
 def fnum_table():
     out = []
@@ -228,11 +241,7 @@ def main(out):
         L.append('\t.dw\ts0t%d' % i)
     for i, t in enumerate(SONG0):
         emit('s0t%d' % i, t)
-    L.append('_sfx_tab::')
-    for k in SFX_ORDER:
-        L.append('\t.dw\tsfx_%s' % k.lower())
-    for k in SFX_ORDER:
-        emit('sfx_%s' % k.lower(), SFX[k])
+    # 効果音の表（_sfx_tab）と中身はテーマの塊に置く（tools/gen_gfx.py の themes。テーマごとに音を変えるため）
     emit('_fm_custom:', FM_CUSTOM)
     L.append('_psg_tab::')
     pt = psg_table()

@@ -27,7 +27,7 @@ MOD_LD = -mr800 --no-std-crt0 --code-loc 0x8010 --data-loc 0xD000 -Wl-m -Wl-j
 # ゲームは 0xD000〜0xE23F を物理の配列（固定番地、src/game/phys.inc）に使うので、変数は 0xE240〜0xE3FF
 GAME_LD = -mr800 --no-std-crt0 --code-loc 0x8010 --data-loc 0xE240 -Wl-m -Wl-j
 
-RES_OBJ = $(B)/crt0.rel $(B)/sys.rel $(B)/main.rel $(B)/scr.rel $(B)/snd.rel $(B)/gfx_res.rel $(B)/music.rel
+RES_OBJ = $(B)/crt0.rel $(B)/sys.rel $(B)/main.rel $(B)/scr.rel $(B)/snd.rel $(B)/gfx_res.rel $(B)/music.rel $(B)/themesyms.rel
 GAME_OBJ = $(B)/modhead.rel $(B)/game.rel $(B)/fast.rel $(B)/phys.rel $(B)/gfx_game.rel $(B)/ressyms.rel
 TITLE_OBJ = $(B)/modhead.rel $(B)/title.rel $(B)/ressyms.rel
 HDR = src/res/sys.h $(B)/music.h
@@ -39,10 +39,14 @@ $(B):
 	@mkdir -p $(B)
 
 # --- 生成データ
-$(B)/gfx_res.s: tools/gen_gfx.py tools/stones.py | $(B)
+$(B)/gfx_res.s: tools/gen_gfx.py tools/stones.py tools/gen_music.py | $(B)
 	$(PYTHON) tools/gen_gfx.py res $@
 $(B)/gfx_game.s: tools/gen_gfx.py tools/stones.py | $(B)
 	$(PYTHON) tools/gen_gfx.py game $@
+# テーマの塊（宝石版・PR 版）と、その固定部分の番地
+$(B)/themesyms.s: tools/gen_gfx.py tools/stones.py tools/theme_pr.py tools/gen_music.py src/res/mem.inc assets/ref/author_icon.png | $(B)
+	$(PYTHON) tools/gen_gfx.py themes $(B)
+$(B)/theme0.bin $(B)/theme1.bin: $(B)/themesyms.s
 $(B)/music.s: tools/gen_music.py | $(B)
 	$(PYTHON) tools/gen_music.py $(B)/music.s
 $(B)/music.h: $(B)/music.s
@@ -80,8 +84,8 @@ $(B)/game.ihx: $(GAME_OBJ)
 $(B)/title.ihx: $(TITLE_OBJ)
 	$(CC) $(MOD_LD) -o $@ $(TITLE_OBJ)
 
-$(ROM): $(B)/boot.ihx $(B)/res.ihx $(B)/game.ihx $(B)/title.ihx $(B)/pcm.bin tools/mkrom.py
-	$(PYTHON) tools/mkrom.py $@ $(B)/boot.ihx $(B)/res.ihx $(B)/game.ihx $(B)/title.ihx $(B)/pcm.bin
+$(ROM): $(B)/boot.ihx $(B)/res.ihx $(B)/game.ihx $(B)/title.ihx $(B)/pcm.bin $(B)/theme0.bin $(B)/theme1.bin tools/mkrom.py
+	$(PYTHON) tools/mkrom.py $@ $(B)/boot.ihx $(B)/res.ihx $(B)/game.ihx $(B)/title.ihx $(B)/pcm.bin $(B)/theme0.bin $(B)/theme1.bin
 
 # --- 実行
 # 検証の openMSX は設定の写し（build/run/settings.xml）で動かす。作者の settings.xml を書き換えないため。

@@ -6,6 +6,21 @@ extern const u8 *const stone_gfx[12 * 8]; /* [段階][いぶし 4][位置の偶�
 
 static u8 in_prev;
 
+/* キーボードの A・B キー（行 2 の bit6・bit7）。隠しコマンドの B A に使う（input_read は読まない） */
+__sfr __at 0xA9 port_a9;
+__sfr __at 0xAA port_aa;
+#define K_A 0x40
+#define K_B 0x80
+static u8 key_ab(void)
+{
+    u8 v;
+    __asm__("di");
+    port_aa = (port_aa & 0xF0) | 2;
+    v = (u8)~port_a9;
+    __asm__("ei");
+    return v & (K_A | K_B);
+}
+
 static void stone_at(u8 s, u8 x, u8 y)
 {
     bb_stone(stone_gfx[(s - 1) * 8 + (x & 1)], POS(x, y));
@@ -105,25 +120,29 @@ static void copyright_off(void)
     spr_flush();
 }
 
-static void title_main(void)
+/* タイトルの絵（ブロックの画面）を描いて pic に取っておく。テーマを替えたら描き直す */
+static u8 pic[1536];
+
+static void stones_row(u8 y)
 {
-    static u8 pic[1536];
-    u16 t;
-    u8 i, x;
+    u8 i, x = 3;
+    for (i = 1; i <= 8; i++) { /* 進化の並び（1〜8 段階目）を下にそろえて */
+        u8 d = stone_diam[i - 1];
+        stone_at(i, x, y - d);
+        x += d + 1;
+    }
+    for (i = 0; i < 64; i++)
+        bb_plot(POS(i, y + 1), 1);
+}
+
+static void title_pic(void)
+{
     g_pen = 0;
     bb_rect(0, 0, 64, 48);
     g_pen = 2;
     bb_text(9, 6, "SILVER STONE");
     big_text(17, 13, "DROP", 2, 3);
-    /* 進化の並び（1〜8 段階目）を下にそろえて */
-    x = 3;
-    for (i = 1; i <= 8; i++) {
-        u8 d = stone_diam[i - 1];
-        stone_at(i, x, 45 - d);
-        x += d + 1;
-    }
-    for (i = 0; i < 64; i++)
-        bb_plot(POS(i, 46), 1);
+    stones_row(45);
     {
         u8 *d = pic;
         const u8 *s = backbuf;
@@ -131,24 +150,124 @@ static void title_main(void)
         while (n--)
             *d++ = *s++;
     }
+}
+
+static void title_band(void)
+{
     band_clear();
     band_text(1, 0, "HI-SCORE");
     band_num(10, 0, g_rank[0], 6);
     band_text(18, 0, "MSX turbo R");
+}
+
+/* 隠しのコンフィグ画面（タイトルで隠しコマンド。docs/決定記録.md 2026-12-06）。
+   項目を上下で選ぶメニュー。項目を足すときは CF_ の番号と cf_label に足し、左右・決定の処理を書く
+   （サウンドテストなどを後で足す予定）。最後の項目 EXIT かエスケープでタイトルへ戻る */
+enum { CF_THEME, CF_EXIT, CF_N };
+static const char *const cf_label[CF_N] = {"THEME", "EXIT"};
+static const u8 cf_y[CF_N] = {14, 31};
+
+static void config_main(void)
+{
+    u16 t;
+    u8 e, cur = 0, redraw = 1;
+    band_clear();
+    band_text(1, 0, "UP/DOWN:SELECT LEFT/RIGHT:SET");
+    band_text(1, 1, "SPACE:OK  ESC:BACK");
+    in_prev = 0xFF;
+    for (t = 0;; t++) {
+        u8 in;
+        wait_frame();
+        in = input_read();
+        e = in & ~in_prev;
+        in_prev = in;
+        if (e & (IN_UP | IN_DOWN)) {
+            cur = (e & IN_DOWN) ? (cur + 1 == CF_N ? 0 : cur + 1) : (cur ? cur - 1 : CF_N - 1);
+            sfx_play(SFX_PAUSE);
+            redraw = 1;
+        }
+        if (cur == CF_THEME && (e & (IN_LEFT | IN_RIGHT | IN_A))) {
+            u8 th = g_theme + ((e & IN_LEFT) ? NTHEME - 1 : 1);
+            if (th >= NTHEME)
+                th -= NTHEME;
+            theme_set(th);
+            pal_load();
+            sfx_play(SFX_PAUSE);
+            redraw = 1;
+        }
+        if ((e & IN_ESC) || (cur == CF_EXIT && (e & IN_A)))
+            break;
+        if (redraw) {
+            u8 i, n = 0;
+            while (n < 12 && theme_name[n])
+                n++;
+            g_pen = 0;
+            bb_rect(0, 0, 64, 48);
+            g_pen = 2;
+            bb_text(20, 5, "CONFIG");
+            for (i = 0; i < CF_N; i++) {
+                g_pen = i == cur ? 14 : 3;
+                if (i == cur)
+                    bb_text(2, cf_y[i], ">");
+                bb_text(8, cf_y[i], cf_label[i]);
+            }
+            g_pen = cur == CF_THEME ? 14 : 3;
+            bb_text(30 - n * 2, cf_y[CF_THEME] + 8, "<");
+            bb_text(34 - n * 2, cf_y[CF_THEME] + 8, theme_name);
+            bb_text(34 + n * 2, cf_y[CF_THEME] + 8, ">");
+            stones_row(45);
+            redraw = 0;
+            t = 0;
+        }
+        present(t < 2 ? 2 : 1);
+    }
+}
+
+static void title_main(void)
+{
+    static const u8 secret_cmd[10] = {IN_UP, IN_UP, IN_DOWN, IN_DOWN, IN_LEFT, IN_RIGHT, IN_LEFT, IN_RIGHT, K_B, K_A};
+    u16 t;
+    u8 kn = 0, prev = 0xFF, voiced = 0;
+    title_pic();
+    title_band();
     copyright_on();
     in_prev = 0xFF;
     for (t = 0;; t++) {
+        u8 in, key;
         wait_frame();
-        if (t == 3) { /* 画面が出そろってから声、続けて BGM（PCM のあいだは BGM も止まるので先に鳴らす） */
+        if (t == 3 && !voiced) { /* 画面が出そろってから声、続けて BGM（PCM のあいだは BGM も止まるので先に鳴らす） */
             pcm_play(PCM_VOICE);
             bgm_play(1);
+            voiced = 1;
         }
         bb_copy(pic);
         if ((t & 31) == 0) /* 帯の 2 行目で点滅（DROP の下は著作権表示に使う） */
             band_text(9, 1, (t & 32) ? "PUSH SPACE KEY" : "              ");
         present(t < 2 ? 2 : 1);
-        if (pressed())
+        /* 隠しコマンド（上上下下左右左右 B A。B と A はキーボードの B キー・A キー。作者の他の作品と同じ） */
+        in = (input_read() & (IN_UP | IN_DOWN | IN_LEFT | IN_RIGHT | IN_A)) | key_ab();
+        key = in & ~prev & (IN_UP | IN_DOWN | IN_LEFT | IN_RIGHT | K_A | K_B);
+        prev = in;
+        if (key) {
+            if (key == secret_cmd[kn])
+                kn++;
+            else
+                kn = key == secret_cmd[0];
+            if (kn == sizeof(secret_cmd)) {
+                kn = 0;
+                copyright_off();
+                config_main();
+                title_pic();
+                title_band();
+                copyright_on();
+                prev = 0xFF;
+                t = 0xFFFF; /* 次は t = 0（画面を全部送り直す） */
+                continue;
+            }
+        }
+        if (in & ~in_prev & IN_A)
             break;
+        in_prev = in;
     }
     rnd_seed(g_tick ^ timer_now());
     bgm_play(0);

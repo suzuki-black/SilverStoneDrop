@@ -44,6 +44,7 @@ _g_front::	.ds	1	; 下の帯で表示しているパターンジェネレータ�
 _g_flip_req::	.ds	1	; 1 = 次の分割で g_flip_to を表示する
 _g_flip_to::	.ds	1
 _g_snd_on::	.ds	1	; 1 = 割り込みで音のドライバを動かす
+_g_theme::	.ds	1	; いまのテーマ（0 = 宝石版、1 = MERGE MODE。docs/決定記録.md 2026-12-06）
 _g_pen::	.ds	1	; bb_rect・bb_text の色
 _g_len::	.ds	2	; vram_write・vram_fill の長さ
 _g_vdp_us::	.ds	2	; 直前の present にかかった時間（システムタイマのカウント、1 = 3.911µs）
@@ -713,6 +714,32 @@ _mulhi::
 	ret				; DE = 上位 16 ビット
 
 ; ---------------------------------------------------------------------------
+; void theme_set(u8 t) — テーマの塊を写す（指示書 13.1）。t = 0 宝石版、1 MERGE MODE
+;   テーマのセグメントをページ2 に出して、A（ページ1 の THEME_A〜）と B（ページ3 の THEME_B〜）へ写し、ページ2 を戻す。
+;   パレットは呼んだ側が pal_load() で入れ直す。src/res/mem.inc・tools/gen_gfx.py の gen_themes
+_theme_set::
+	ld	(_g_theme), a
+	add	a, #SEG_THEME0
+	ld	e, a
+	ld	a, i			; P/V = 割り込みが許されていたか
+	push	af
+	di
+	ld	a, e
+	out	(0xFE), a
+	ld	hl, #0x8000
+	ld	de, #THEME_A
+	ld	bc, #THEME_A_SIZE
+	ldir
+	ld	de, #THEME_B		; HL は 0x8000 + THEME_A_SIZE（B の写し）
+	ld	bc, #THEME_B_SIZE
+	ldir
+	ld	a, (V_SEG2)
+	out	(0xFE), a
+	pop	af
+	ret	po
+	ei
+	ret
+
 ; void seg2(u8 seg) — ページ2 のセグメントを切り替える（番号は V_SEG2 に覚える）
 ; ---------------------------------------------------------------------------
 _seg2::
@@ -725,10 +752,14 @@ _seg2::
 ;   PCM のセグメントの先頭: id ごとに (番地 2 バイト, 長さ 2 バイト)。8 ビット符号なし、約 8kHz（32 カウントごと）。
 ;   鳴らしている間は割り込みを止めるので、画面の分割は自分で行う:
 ;     S#1 の FH（走査線 SPLIT_LINE）→ 下の帯を SCREEN 3 に、S#2 の VR が立ったら → 上の帯を SCREEN 1 に。
-;   時計（g_tick）と BGM はこの間止まる（ヒットストップの間だけ鳴らす前提）。
+;   時計（g_tick）はこの間止まる（ヒットストップの間だけ鳴らす前提）。BGM と効果音は垂直帰線ごとに pl_to_txt で進める。
 ; ---------------------------------------------------------------------------
 _pcm_play::
 	ld	e, a
+	ld	d, #0
+	ld	hl, #_theme_pcm	; テーマごとの音へ読み替える
+	add	hl, de
+	ld	e, (hl)
 	di
 	ld	a, #SEG_PCM
 	out	(0xFE), a
@@ -820,4 +851,16 @@ pl_to_txt:
 	VREG1	#R1_TXT
 	VREG	#R2_TXT, 2
 	VREG	#R4_TXT, 4
+	; PCM の間も BGM と効果音を進める（割り込みの代わり。止めるとテンポが遅れて聞こえる）。
+	; snd_tick は数百 µs かかることがあり、その間のサンプルは次の周でまとめて出る（pl_due で追いつく）
+	ld	a, (_g_snd_on)
+	or	a, a
+	ret	z
+	push	bc
+	push	de
+	push	hl
+	call	_snd_tick
+	pop	hl
+	pop	de
+	pop	bc
 	ret

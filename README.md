@@ -33,6 +33,10 @@ engraved charms to a jewelled silver skull and, last, a silver dragon.
 - **Hammer:** now and then a hammer comes instead of a stone. It knocks the first stone it hits down one stage.
 - **Crucible:** more rarely, a crucible comes instead. It melts every stone of the same stage as the first one it touches —
   a lucky way out of a crowded box.
+- **Two themes:** the silver jewels, and **MERGE MODE**, where the stones are pull requests. Small ones are black-and-white
+  screens of code; then come version numbers (0.1, 0.2, 0.3), a release candidate, v1.0 and v2.0. The hammer becomes a revert,
+  the crucible a bulk close of duplicates, and stale pull requests turn grey. Colours, sounds, the title and the game-over text
+  change with the theme; the rules and scores stay the same. Switch themes on a hidden config screen reached from the title.
 - Fixed-point (8.8) physics for up to 64 stones, written for the R800. Falls back from 60 to 30 fps when busy.
 - SCREEN 3 play field with a SCREEN 1 score band (line interrupt).
 - OPLL (FM) music with a PSG detuned double and PSG noise drums. The title voice is PCM, generated with Flite.
@@ -71,11 +75,13 @@ openmsx -machine Panasonic_FS-A1ST -carta build/SilverStoneDrop.rom -romtype ASC
 src/boot/      cartridge loader
 src/res/       resident part: VDP and line interrupt, input, sound (OPLL / PSG / PCM), font
 src/game/      the game: rules and drawing (game.c), physics in R800 assembly (phys.s)
-src/title/     title screen
-tools/         generators: stones.py / gen_gfx.py (stones, sprites, band font), gen_music.py,
+src/title/     title screen and the hidden config screen
+tools/         generators: stones.py / gen_gfx.py (stones, sprites, band font, theme blocks),
+               theme_pr.py (MERGE MODE art and palette), gen_music.py,
                gen_pcm.py, gen_voice.py (title voice, Flite), mkrom.py (MegaROM packer),
                test.tcl (openMSX autoplay test)
-assets/        generated title voice (voice_title.u8), so a normal build needs no Flite
+assets/        generated title voice (voice_title.u8), so a normal build needs no Flite;
+               ref/author_icon.png (the author's own profile icon, drawn on MERGE MODE's large stones)
 docs/          development notes
 ```
 
@@ -104,6 +110,8 @@ added to make it more than a copy of that genre.
 ### Disclaimer
 The stones and silver pieces only borrow the names of real gemstones and kinds of silverwork. They are not modelled
 on any brand's products. No specific game's names, characters, images or audio are used.
+MERGE MODE borrows only the general ideas of version control (pull requests, reviews, releases). It uses no service's or tool's
+names, logos or mascots. The icon on its large stones is the author's own.
 
 ---
 
@@ -128,6 +136,9 @@ on any brand's products. No specific game's names, characters, images or audio a
   明るい銀 ×1、うすいいぶし ×1.5、いぶし銀 ×2、真っ黒 ×0.5。
 - **金槌:** ときどき石の代わりに金槌が来ます。最初に当たった石を 1 段階下げます。
 - **るつぼ:** もっとまれに、るつぼが来ます。最初に触れた石と同じ段階の石を、箱の中からまとめて溶かします。運がよければ一発逆転です。
+- **2 つのテーマ:** 銀と宝石の版と、石がプルリクエストになる **MERGE MODE**。小さい石は白黒のソースの画面、
+  そこから版の数字（0.1・0.2・0.3）、リリース候補、v1.0、v2.0 へ。金槌は revert、るつぼは重複の一括クローズになり、放置された PR は灰色になります。
+  色・音・タイトル・ゲームオーバーの言葉がテーマで変わり、ルールと得点は同じです。テーマはタイトルから入る隠しのコンフィグ画面で替えます。
 - 8.8 固定小数点の物理で、石は最大 64 個。R800 向けに書いています。重いときは 60fps から 30fps に落とします。
 - 遊ぶ場所は SCREEN 3、得点の帯は SCREEN 1（走査線割り込み）。
 - 音楽は OPLL（FM）に、PSG のデチューンとノイズのドラムを重ねています。タイトルの声は PCM で、Flite で作りました。
@@ -166,11 +177,13 @@ openmsx -machine Panasonic_FS-A1ST -carta build/SilverStoneDrop.rom -romtype ASC
 src/boot/      カートリッジのローダー
 src/res/       常駐部: VDP と走査線割り込み、入力、音（OPLL・PSG・PCM）、フォント
 src/game/      ゲーム本体: ルールと描画（game.c）、R800 のアセンブリで書いた物理（phys.s）
-src/title/     タイトル画面
-tools/         生成ツール: stones.py / gen_gfx.py（石・スプライト・帯の文字）、gen_music.py、
+src/title/     タイトル画面と隠しのコンフィグ画面
+tools/         生成ツール: stones.py / gen_gfx.py（石・スプライト・帯の文字・テーマの塊）、
+               theme_pr.py（MERGE MODE の絵とパレット）、gen_music.py、
                gen_pcm.py、gen_voice.py（タイトルの声、Flite）、mkrom.py（メガロムの組み立て）、
                test.tcl（openMSX の自動プレイ試験）
-assets/        作ったタイトルの声（voice_title.u8）。ふだんのビルドに Flite は要りません
+assets/        作ったタイトルの声（voice_title.u8）。ふだんのビルドに Flite は要りません。
+               ref/author_icon.png は作者自身のプロフィールのアイコン（MERGE MODE の大きい石に描く）
 docs/          開発の記録
 ```
 
@@ -199,3 +212,5 @@ docs/          開発の記録
 ### 免責
 石や銀細工は、実在の宝石や銀細工の種類の名前を借りただけのものです。特定のブランドの商品をもとにしたものではありません。
 特定のゲームの名前・キャラクター・画像・音声は使っていません。
+MERGE MODE は、バージョン管理の一般的な考え方（プルリクエスト・レビュー・リリース）だけを借りています。特定のサービスやツールの名前・ロゴ・
+マスコットは使っていません。大きい石に描いたアイコンは作者自身のものです。

@@ -278,5 +278,7 @@ copy_tbl:
 	.db	BANK_TITLE, SEG_TITLE
 	.db	BANK_PCM, SEG_PCM
 	.db	BANK_PCM2, SEG_PCM2
+	.db	BANK_THEME0, SEG_THEME0
+	.db	BANK_THEME1, SEG_THEME1
 	.db	0xFF
 blob_end:
