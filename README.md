@@ -1,11 +1,28 @@
 # SILVER STONE DROP
 
+<p align="center">
+  <img src="docs/media/title.png" width="640" alt="SILVER STONE DROP — title screen">
+</p>
+
 > ⚠️ **Work in progress.** Published for feedback and experimentation.
 > **開発中の作品です。** フィードバックと実験のために公開しています。
 
 A falling-and-merging puzzle for the **MSX turboR** (R800 · ASCII8 MegaROM). Drop stones into the box; two
 stones of the same kind merge into the next one, from a plain loose stone up through silver settings and
 engraved charms to a jewelled silver skull and, last, a silver dragon.
+
+**Repository:** <https://github.com/suzuki-black/SilverStoneDrop>.
+
+<table>
+  <tr>
+    <td><img src="docs/media/play.png" width="320" alt="Silver theme"><br><sub><b>SILVER</b> — stones and silverwork / 石と銀細工</sub></td>
+    <td><img src="docs/media/title_merge.png" width="320" alt="MERGE MODE title"><br><sub><b>MERGE MODE</b> — the hidden theme / 隠しのテーマ</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/media/merge_v1.png" width="320" alt="MERGE MODE, v1.0"><br><sub><b>v1.0</b> — a release / リリース</sub></td>
+    <td><img src="docs/media/merge_v2.png" width="320" alt="MERGE MODE, v2.0"><br><sub><b>v2.0</b> — two v1.0 releases merged / v1.0 が 2 つで v2.0</sub></td>
+  </tr>
+</table>
 
 **Language:** [🇬🇧 English](#english) · [🇯🇵 日本語](#japanese)
 
@@ -14,7 +31,9 @@ engraved charms to a jewelled silver skull and, last, a silver dragon.
 <a name="english"></a>
 ## English
 
+- [Overview](#overview)
 - [Features](#features)
+- [Stones](#stones)
 - [Controls](#controls)
 - [Requirements](#requirements)
 - [Building](#building)
@@ -24,10 +43,18 @@ engraved charms to a jewelled silver skull and, last, a silver dragon.
 - [Scope & honest positioning](#scope--honest-positioning)
 - [Credits](#credits)
 - [License](#license)
+- [Disclaimer](#disclaimer)
+
+### Overview
+- **Platform:** MSX turboR software (2 Mbit (256 KB) ASCII8 MegaROM). The physics assumes the R800.
+- **Genre:** Single-player falling-and-merging puzzle.
+- **Screen:** the top 16 lines are the score band in SCREEN 1; the rest is the play field, NEXT and the evolution chart
+  in SCREEN 3, split by a line interrupt.
+- **Structure:** title → play until the box overflows (a stone stays above the dotted line for 2.5 seconds) → back to the title.
 
 ### Features
-- 12 stages of stones, from a cubic zirconia loose to a silver dragon holding a pearl. Two dragons vanish with a bonus.
-- A merge scores 2^(n−1) for the stage n it makes (1, 2, 4 … 2048); two dragons give 4096. Scores have 6 digits.
+- **12 stages of stones**, from a cubic zirconia loose to a silver dragon holding a pearl. Two dragons vanish with a bonus.
+- **Scores:** a merge scores 2^(n−1) for the stage n it makes (1, 2, 4 … 2048); two dragons give 4096. Scores have 6 digits.
 - **Tarnish (いぶし銀):** resting stones slowly tarnish (0–100%). A merge averages the two, and the score is
   multiplied by the tarnish: ×1 bright, ×1.5 light, ×2 oxidized silver, ×0.5 when it has gone black.
 - **Hammer:** now and then a hammer comes instead of a stone. It knocks the first stone it hits down one stage.
@@ -37,20 +64,42 @@ engraved charms to a jewelled silver skull and, last, a silver dragon.
   screens of code; then come version numbers (0.1, 0.2, 0.3), a release candidate, v1.0 and v2.0. The hammer becomes a revert,
   the crucible a bulk close of duplicates, and stale pull requests turn grey. Colours, sounds, the title and the game-over text
   change with the theme; the rules and scores stay the same. Switch themes on a hidden config screen reached from the title.
-- Fixed-point (8.8) physics for up to 64 stones, written for the R800. Falls back from 60 to 30 fps when busy.
-- SCREEN 3 play field with a SCREEN 1 score band (line interrupt).
-- OPLL (FM) music with a PSG detuned double and PSG noise drums. The title voice is PCM, generated with Flite.
+- **Physics:** fixed-point (8.8) for up to 64 stones, written in R800 assembly. Falls back from 60 to 30 fps when busy.
+- **Music:** MSX-MUSIC (YM2413) with a PSG detuned double and PSG noise drums, all original. The title voice is turboR
+  internal PCM, generated with Flite.
+
+### Stones
+| # | Silver | MERGE MODE | Score |
+|---|---|---|---|
+| 1 | Cubic zirconia (loose) | Typo fix | 1 |
+| 2 | Quartz | README | 2 |
+| 3 | Onyx | Lint fix | 4 |
+| 4 | Tiger's eye | Bug fix | 8 |
+| 5 | Garnet | Tests | 16 |
+| 6 | Amethyst | Small feature | 32 |
+| 7 | Lapis lazuli | Refactor (0.1) | 64 |
+| 8 | Moonstone | New feature (0.2) | 128 |
+| 9 | Turquoise | Deps update (0.3) | 256 |
+| 10 | Opal | Release candidate (RC) | 512 |
+| 11 | Jewelled silver skull | v1.0 | 1024 |
+| 12 | Silver dragon | v2.0 | 2048 |
+
+Stones you drop are stages 1–5. Two stage-12 stones vanish together for 4096. The tarnish multiplier applies to every score.
 
 ### Controls
-| Key | Action |
-|---|---|
-| ← → (cursor / joystick) | move the stone |
-| Space / trigger A | drop |
-| F1 | pause (software pause) |
-| ESC (while paused) | give up |
+| Input | Action |
+|-------|--------|
+| ← → (cursor / joystick) | Move the stone |
+| Space / trigger A | Drop · start |
+| **F1** | Pause / resume (a software pause). Please don't use the turboR's own pause key |
+| ESC (while paused) | Give up |
+| ↑↑↓↓←→←→ B A on the title screen | Hidden config screen (THEME: silver / MERGE MODE). ↑↓ choose, ←→ change, ESC returns |
 
 ### Requirements
-An MSX turboR (FS-A1ST / FS-A1GT), or openMSX with a turboR machine. The R800 and the turboR PCM are required.
+- **Target hardware: MSX turboR** (FS-A1ST / FS-A1GT). The R800 and the turboR PCM are required.
+- The turboR system ROM is copyrighted and is **not** included. Development and testing are done in
+  [openMSX](https://openmsx.org/) with a machine built from a dumped turboR BIOS.
+- It has not been run on real hardware yet. The author's machine is not in good shape, so testing on real hardware may have to wait.
 
 ### Building
 Requires [SDCC](https://sdcc.sourceforge.net/) and Python 3 with Pillow. [Flite](http://www.festvox.org/flite/)
@@ -82,7 +131,7 @@ tools/         generators: stones.py / gen_gfx.py (stones, sprites, band font, t
                test.tcl (openMSX autoplay test)
 assets/        generated title voice (voice_title.u8), so a normal build needs no Flite;
                ref/author_icon.png (the author's own profile icon, drawn on MERGE MODE's large stones)
-docs/          development notes
+docs/          development notes; media/ holds the screenshots in this README
 ```
 
 ### Documentation
@@ -118,7 +167,9 @@ names, logos or mascots. The icon on its large stones is the author's own.
 <a name="japanese"></a>
 ## 日本語
 
+- [概要](#概要)
 - [特徴](#特徴)
+- [石](#石)
 - [操作](#操作)
 - [動作環境](#動作環境)
 - [ビルド](#ビルド)
@@ -128,10 +179,17 @@ names, logos or mascots. The icon on its large stones is the author's own.
 - [位置づけ](#位置づけ)
 - [クレジット](#クレジット)
 - [ライセンス](#ライセンス)
+- [免責](#免責)
+
+### 概要
+- **対応機種:** MSX turboR 用ソフト（2 メガビット（256KB）の ASCII8 メガROM）。物理は R800 を前提にしています。
+- **ジャンル:** 1 人用の、落として合体させるパズル。
+- **画面:** 上 16 ラインが SCREEN 1 の得点の帯、残りが SCREEN 3 の箱・NEXT・進化表。走査線割込みで分けています。
+- **構成:** タイトル → 箱があふれる（点線より上に石が 2.5 秒とどまる）までプレイ → タイトルへ。
 
 ### 特徴
-- 石は 12 段階。キュービックジルコニアのルースから、真珠を抱いたシルバーのドラゴンまで。ドラゴン 2 つは、ボーナスと一緒に消えます。
-- 合体の得点は、できた石の段階を n として 2^(n−1)（1, 2, 4 … 2048）。ドラゴン 2 つが消えると 4096。得点は 6 桁です。
+- **石は 12 段階。** キュービックジルコニアのルースから、真珠を抱いたシルバーのドラゴンまで。ドラゴン 2 つは、ボーナスと一緒に消えます。
+- **得点:** できた石の段階を n として 2^(n−1)（1, 2, 4 … 2048）。ドラゴン 2 つが消えると 4096。得点は 6 桁です。
 - **いぶし銀:** 止まっている石は少しずついぶされます（0〜100%）。合体すると 2 つの平均になり、得点にいぶしの倍率が掛かります。
   明るい銀 ×1、うすいいぶし ×1.5、いぶし銀 ×2、真っ黒 ×0.5。
 - **金槌:** ときどき石の代わりに金槌が来ます。最初に当たった石を 1 段階下げます。
@@ -139,31 +197,52 @@ names, logos or mascots. The icon on its large stones is the author's own.
 - **2 つのテーマ:** 銀と宝石の版と、石がプルリクエストになる **MERGE MODE**。小さい石は白黒のソースの画面、
   そこから版の数字（0.1・0.2・0.3）、リリース候補、v1.0、v2.0 へ。金槌は revert、るつぼは重複の一括クローズになり、放置された PR は灰色になります。
   色・音・タイトル・ゲームオーバーの言葉がテーマで変わり、ルールと得点は同じです。テーマはタイトルから入る隠しのコンフィグ画面で替えます。
-- 8.8 固定小数点の物理で、石は最大 64 個。R800 向けに書いています。重いときは 60fps から 30fps に落とします。
-- 遊ぶ場所は SCREEN 3、得点の帯は SCREEN 1（走査線割り込み）。
-- 音楽は OPLL（FM）に、PSG のデチューンとノイズのドラムを重ねています。タイトルの声は PCM で、Flite で作りました。
+- **物理:** 8.8 固定小数点で、石は最大 64 個。R800 のアセンブリで書いています。重いときは 60fps から 30fps に落とします。
+- **音楽:** MSX-MUSIC（YM2413）に、PSG のデチューンとノイズのドラムを重ねた、すべてオリジナルの曲。タイトルの声は turboR 内蔵 PCM で、Flite で作りました。
+
+### 石
+| 段階 | 銀 | MERGE MODE | 得点 |
+|---|---|---|---|
+| 1 | キュービックジルコニア（ルース） | typo 修正 | 1 |
+| 2 | 水晶 | README 更新 | 2 |
+| 3 | オニキス | lint 修正 | 4 |
+| 4 | タイガーアイ | バグ修正 | 8 |
+| 5 | ガーネット | テスト追加 | 16 |
+| 6 | アメジスト | 小さな機能追加 | 32 |
+| 7 | ラピスラズリ | リファクタリング（0.1） | 64 |
+| 8 | ムーンストーン | 新機能（0.2） | 128 |
+| 9 | ターコイズ | 依存関係の更新（0.3） | 256 |
+| 10 | オパール | リリース候補（RC） | 512 |
+| 11 | 宝石入りのシルバースカル | v1.0 | 1024 |
+| 12 | シルバーのドラゴン | v2.0 | 2048 |
+
+落ちてくる石は 1〜5 段階目です。12 段階目が 2 つそろうと、一緒に消えて 4096。どの得点にも、いぶしの倍率が掛かります。
 
 ### 操作
-| キー | 動き |
-|---|---|
+| 入力 | 動作 |
+|------|------|
 | ← →（カーソル・ジョイスティック） | 石を動かす |
-| スペース・トリガ A | 落とす |
-| F1 | 一時停止（ソフトウェアの一時停止） |
+| スペース・トリガ A | 落とす・開始 |
+| **F1** | 一時停止・再開（ソフトウェアの一時停止）。turbo R 本体のポーズキーは使わないでください |
 | ESC（一時停止中） | やめる |
+| タイトルで ↑↑↓↓←→←→ B A | 隠しのコンフィグ画面（THEME: 銀 / MERGE MODE）。↑↓ で選ぶ、←→ で替える、ESC で戻る |
 
 ### 動作環境
-MSX turboR（FS-A1ST / FS-A1GT）、または turboR の機械を選んだ openMSX。R800 と turboR の PCM を使います。
+- **MSX turboR**（FS-A1ST / FS-A1GT）。R800 と turboR の PCM を使います。
+- turboR 本体 ROM は著作物のため**同梱していません**。開発と検証は [openMSX](https://openmsx.org/) で、
+  実機の BIOS を吸い出した機種定義を使って行っています。
+- 実機ではまだ動かしていません。作者の実機の調子が悪く、実機での確認はしばらくできないかもしれません。
 
 ### ビルド
-[SDCC](https://sdcc.sourceforge.net/) と、Pillow の入った Python 3 が要ります。
+[SDCC](https://sdcc.sourceforge.net/) と Python 3（Pillow）が必要です。
 [Flite](http://www.festvox.org/flite/) はタイトルの声を作り直すときだけ使います（`python3 tools/gen_voice.py assets/voice_title.u8`）。
 
 ```bash
 make
 ```
 
-`build/SilverStoneDrop.rom`（256KB の ASCII8 メガロム）ができます。既定の `python3` に Pillow が無いときは、
-`make PYTHON=python3.14` のように指定してください。
+`build/SilverStoneDrop.rom`（256KB の ASCII8 メガROM）ができます。既定の `python3` に Pillow が無いときは、
+`make PYTHON=python3.14` のように Python を指定してください。
 
 ### 実行
 ```bash
@@ -180,11 +259,11 @@ src/game/      ゲーム本体: ルールと描画（game.c）、R800 のアセ�
 src/title/     タイトル画面と隠しのコンフィグ画面
 tools/         生成ツール: stones.py / gen_gfx.py（石・スプライト・帯の文字・テーマの塊）、
                theme_pr.py（MERGE MODE の絵とパレット）、gen_music.py、
-               gen_pcm.py、gen_voice.py（タイトルの声、Flite）、mkrom.py（メガロムの組み立て）、
+               gen_pcm.py、gen_voice.py（タイトルの声、Flite）、mkrom.py（メガROM の組み立て）、
                test.tcl（openMSX の自動プレイ試験）
 assets/        作ったタイトルの声（voice_title.u8）。ふだんのビルドに Flite は要りません。
                ref/author_icon.png は作者自身のプロフィールのアイコン（MERGE MODE の大きい石に描く）
-docs/          開発の記録
+docs/          開発ノート。media/ はこの README の画面写真
 ```
 
 ### ドキュメント
