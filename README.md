@@ -31,6 +31,8 @@ engraved charms to a jewelled silver skull and, last, a silver dragon.
 - **Tarnish (いぶし銀):** resting stones slowly tarnish (0–100%). A merge averages the two, and the score is
   multiplied by the tarnish: ×1 bright, ×1.5 light, ×2 oxidized silver, ×0.5 when it has gone black.
 - **Hammer:** now and then a hammer comes instead of a stone. It knocks the first stone it hits down one stage.
+- **Crucible:** more rarely, a crucible comes instead. It melts every stone of the same stage as the first one it touches —
+  a lucky way out of a crowded box.
 - Fixed-point (8.8) physics for up to 64 stones, written for the R800. Falls back from 60 to 30 fps when busy.
 - SCREEN 3 play field with a SCREEN 1 score band (line interrupt).
 - OPLL (FM) music with a PSG detuned double and PSG noise drums. The title voice is PCM, generated with Flite.
@@ -83,7 +85,7 @@ docs/          development notes
 - **[Received materials / 台帳](docs/台帳.md)**.
 
 ### Scope & honest positioning
-The basic play is the familiar "drop and merge" puzzle. The tarnish score and the hammer are this game's own rules,
+The basic play is the familiar "drop and merge" puzzle. The tarnish score, the hammer and the crucible are this game's own rules,
 added to make it more than a copy of that genre.
 - Tested in openMSX only. It has not been run on real hardware yet.
 - In normal play it runs at about 50 fps on average. In a stress test with 64 stones that never merge it runs at about
@@ -125,6 +127,7 @@ on any brand's products. No specific game's names, characters, images or audio a
 - **いぶし銀:** 止まっている石は少しずついぶされます（0〜100%）。合体すると 2 つの平均になり、得点にいぶしの倍率が掛かります。
   明るい銀 ×1、うすいいぶし ×1.5、いぶし銀 ×2、真っ黒 ×0.5。
 - **金槌:** ときどき石の代わりに金槌が来ます。最初に当たった石を 1 段階下げます。
+- **るつぼ:** もっとまれに、るつぼが来ます。最初に触れた石と同じ段階の石を、箱の中からまとめて溶かします。運がよければ一発逆転です。
 - 8.8 固定小数点の物理で、石は最大 64 個。R800 向けに書いています。重いときは 60fps から 30fps に落とします。
 - 遊ぶ場所は SCREEN 3、得点の帯は SCREEN 1（走査線割り込み）。
 - 音楽は OPLL（FM）に、PSG のデチューンとノイズのドラムを重ねています。タイトルの声は PCM で、Flite で作りました。
@@ -177,7 +180,7 @@ docs/          開発の記録
 - **[台帳](docs/台帳.md)** — 受け取った資料。
 
 ### 位置づけ
-基本の遊びは、おなじみの「落として合体させる」パズルです。いぶし銀の得点と金槌は本作の独自のルールで、
+基本の遊びは、おなじみの「落として合体させる」パズルです。いぶし銀の得点・金槌・るつぼは本作の独自のルールで、
 このジャンルの写しにとどまらないように足しました。
 - 確かめたのは openMSX だけです。実機ではまだ動かしていません。
 - ふつうに遊んでいるときは平均 50fps ほどで動きます。合体しない 64 個の石を積む負荷試験では平均 36fps ほど

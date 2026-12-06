@@ -149,7 +149,7 @@ def db(lines, data):
 def stone_lines():
     """石の絵（常駐部に置き、ゲームとタイトルで共有）。
     表 _stone_gfx: [段階 0〜11][いぶし 0〜3][偶数/奇数の位置] → 絵の番地。同じ絵は 1 つにまとめる。
-    _hammer_gfx: [偶数/奇数の位置]"""
+    _hammer_gfx・_crucible_gfx: [偶数/奇数の位置]"""
     lines = []
     labels = []
     blobs = {}
@@ -169,16 +169,19 @@ def stone_lines():
         lines.append('\t.dw\t' + lab)
     lines.append('_hammer_gfx::')
     lines.append('\t.dw\thg_0, hg_1')
-    total = 2 * len(labels) + 4
+    lines.append('_crucible_gfx::')
+    lines.append('\t.dw\tcg_0, cg_1')
+    total = 2 * len(labels) + 8
     for data in order:
         lines.append(blobs[data] + ':')
         db(lines, list(data))
         total += len(data)
-    for p in range(2):
-        data = encode(stones.HAMMER, p)
-        lines.append('hg_%d:' % p)
-        db(lines, data)
-        total += len(data)
+    for name, g in (('hg', stones.HAMMER), ('cg', stones.CRUCIBLE)):
+        for p in range(2):
+            data = encode(g, p)
+            lines.append('%s_%d:' % (name, p))
+            db(lines, data)
+            total += len(data)
     print('gen_gfx stones: %d bytes' % total)
     return lines
 

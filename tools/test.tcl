@@ -34,9 +34,9 @@ proc tick {} {
     debug write memory $::s(_g_nomerge) $::nomerge
     set fr [m16 _g_frames]
     set stp [m16 _g_steps]
-    log [format "t=%3d game fps=%4.1f steps/s=%4.1f stones=%2d score=%6d phys=%5.2fms draw=%5.2fms vdp=%5.2fms pre=%5.2fms solve=%5.2fms post=%5.2fms check=%5.2fms rest=%2d cand/s=%5d cont/s=%5d hammer=%d" \
+    log [format "t=%3d game fps=%4.1f steps/s=%4.1f stones=%2d score=%6d phys=%5.2fms draw=%5.2fms vdp=%5.2fms pre=%5.2fms solve=%5.2fms post=%5.2fms check=%5.2fms rest=%2d cand/s=%5d cont/s=%5d hammer=%d crucible=%d" \
       $::t [expr {($fr-$::lf)/1.0}] [expr {($stp-$::lst)/1.0}] [m8 _g_nstones] [m32 _g_score] \
-      [expr {[m16 _g_perf_phys]*0.003911}] [expr {[m16 _g_perf_draw]*0.003911}] [expr {[m16 _g_vdp_us]*0.003911}] [expr {[m16 _g_perf_pre]*0.003911}] [expr {[m16 _g_perf_solve]*0.003911}] [expr {[m16 _g_perf_ppost]*0.003911}] [expr {[m16 _g_perf_post]*0.003911}] [m8 _g_nrest] [expr {([m16 _g_ncand]-$::lc)&0xFFFF}] [expr {([m16 _g_ncont]-$::lk)&0xFFFF}] [m8 _g_hm_hits]]
+      [expr {[m16 _g_perf_phys]*0.003911}] [expr {[m16 _g_perf_draw]*0.003911}] [expr {[m16 _g_vdp_us]*0.003911}] [expr {[m16 _g_perf_pre]*0.003911}] [expr {[m16 _g_perf_solve]*0.003911}] [expr {[m16 _g_perf_ppost]*0.003911}] [expr {[m16 _g_perf_post]*0.003911}] [m8 _g_nrest] [expr {([m16 _g_ncand]-$::lc)&0xFFFF}] [expr {([m16 _g_ncont]-$::lk)&0xFFFF}] [m8 _g_hm_hits] [m8 _g_cr_hits]]
     set ::lc [m16 _g_ncand]
     set ::lk [m16 _g_ncont]
     set ::lf $fr

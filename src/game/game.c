@@ -21,6 +21,7 @@
 #define OVER_N 150  /* デッドラインを越えたまま 2.5 秒でゲームオーバー */
 #define TARN_F 20   /* 止まっているあいだ、20 フレームごとにいぶしが 1% 進む（60% までおよそ 20 秒。docs/決定記録.md 2026-12-05） */
 #define HAMMER 13   /* NEXT・手持ちの金槌（段階と重ならない値。st[] には入れない。docs/決定記録.md 2026-12-05、12-06） */
+#define CRUCIBLE 14 /* NEXT・手持ちのるつぼ（docs/決定記録.md 2026-12-06）。HAMMER 以上は道具 */
 #define HM_R (3 * 256) /* 金槌の半分の幅（6 ブロック） */
 #define COOL_N 30   /* 落としてから次の石が出るまで */
 #define NEXT_X 54   /* NEXT の石の中心 */
@@ -31,6 +32,7 @@
 
 extern const u8 *const stone_gfx[12 * 8]; /* [段階][いぶし 4][位置の偶奇]（常駐部） */
 extern const u8 *const hammer_gfx[2];
+extern const u8 *const crucible_gfx[2];
 extern const u8 spr_pats[3 * 32];
 void field_clear(void); /* fast.s */
 
@@ -75,8 +77,9 @@ static u32 shown_score;
 static u8 in_now, in_prev, in_edge, auto_tx, max_st;
 static u8 tarn_cnt;              /* いぶしを進めるフレームの数え */
 extern u8 g_tarn_go, g_dead;     /* phys.s: いぶしを進めるステップか（game.c が書く）/ デッドラインを越えた石があるか（phys_post が書く） */
-static u8 since_hm;              /* 前の金槌からの石の数 */
-u8 g_hm_on, g_hm_hits;          /* 落ちている金槌（tools/test.tcl も読む）、叩いた回数 */
+static u8 since_hm;              /* 前の道具からの石の数 */
+u8 g_hm_on, g_hm_hits, g_cr_hits; /* 落ちている道具（tools/test.tcl も読む）、金槌が叩いた回数、るつぼが溶かした回数 */
+u8 g_hm_kind;                    /* 落ちている道具: HAMMER か CRUCIBLE（試験の撮影も読む） */
 static s16 hm_x, hm_y, hm_vy;
 
 /* 演出のスプライト: 0 警告、1-2 得点 A、3-4 得点 B、5-7 キラキラ */
@@ -142,8 +145,8 @@ static void draw_stone(u8 s, s16 x, s16 y, u8 v, s8 dx)
     bb_stone(stone_gfx[(s - 1) * 8 + v * 2 + (bx & 1)], POS(bx, by));
 }
 
-/* 金槌を描く（中心 x・y、8.8） */
-static void draw_hammer(s16 x, s16 y)
+/* 道具（金槌・るつぼ）を描く（中心 x・y、8.8） */
+static void draw_tool(u8 kind, s16 x, s16 y)
 {
     s16 bx = (x - HM_R + 128) >> 8;
     s16 by = (y - HM_R + 128) >> 8;
@@ -153,7 +156,7 @@ static void draw_hammer(s16 x, s16 y)
         bx = BOX_R - 6;
     if (by < 0)
         by = 0;
-    bb_stone(hammer_gfx[bx & 1], POS(bx, by));
+    bb_stone((kind == CRUCIBLE ? crucible_gfx : hammer_gfx)[bx & 1], POS(bx, by));
 }
 
 /* いぶしの度合い → 見た目の段階（得点の倍率の段階とそろえる） */
@@ -174,8 +177,8 @@ static void panel_draw(void)
     bb_rect(45, 6, 18, 41);
     g_pen = 14;
     bb_text(47, 7, "NEXT");
-    if (next_st == HAMMER) {
-        bb_stone(hammer_gfx[(NEXT_X - 3) & 1], POS(NEXT_X - 3, NEXT_Y - 3));
+    if (next_st >= HAMMER) {
+        bb_stone((next_st == CRUCIBLE ? crucible_gfx : hammer_gfx)[(NEXT_X - 3) & 1], POS(NEXT_X - 3, NEXT_Y - 3));
     } else if (next_st) {
         u8 d = stone_diam[next_st - 1];
         u8 bx = NEXT_X - d / 2, by = NEXT_Y - d / 2;
@@ -218,12 +221,12 @@ static void draw(void)
             bb_plot(POS(x, i), 3);
     }
     draw_stones(); /* fast.s。置き方は draw_stone() と同じ */
-    if (hold_st == HAMMER)
-        draw_hammer(hold_x, DEAD_Y * 256 - HM_R);
+    if (hold_st >= HAMMER)
+        draw_tool(hold_st, hold_x, DEAD_Y * 256 - HM_R);
     else if (hold_st)
         draw_stone(hold_st, hold_x, DEAD_Y * 256 - r88[hold_st], 0, 0);
     if (g_hm_on)
-        draw_hammer(hm_x, hm_y);
+        draw_tool(g_hm_kind, hm_x, hm_y);
 }
 
 /* ------------------------------------------------------------------ スプライト */
@@ -535,12 +538,19 @@ static void check(void)
 }
 
 /* ------------------------------------------------------------------ 金槌 */
-/* 次に来るもの。石が 10 個以上あり、前の金槌から 10 個以上たっていたら、1/8 で金槌 */
+/* 次に来るもの。石が 10 個以上あり、前の道具から 10 個以上たっていたら、1/8 で金槌、1/32 でるつぼ */
 static u8 pick_next(void)
 {
-    if (g_nstones >= 10 && since_hm >= 10 && !(rnd8() & 7)) {
-        since_hm = 0;
-        return HAMMER;
+    if (g_nstones >= 10 && since_hm >= 10) {
+        u8 r = rnd8();
+        if (!(r & 7)) {
+            since_hm = 0;
+            return HAMMER;
+        }
+        if ((r & 31) == 1) {
+            since_hm = 0;
+            return CRUCIBLE;
+        }
     }
     if (since_hm < 255)
         since_hm++;
@@ -568,7 +578,31 @@ static void hammer_hit(u8 i)
     wake_area(x, y, r88[s] + 2 * 256, 1);
 }
 
-/* 落ちている金槌を nf フレーム分進め、頭（下の 3 ブロック）が石に触れたら叩く */
+/* るつぼが石に触れた: その石と同じ段階の石を、箱の中から全部溶かす（docs/決定記録.md 2026-12-06）。
+   点は消えた石 1 つずつの点に、それぞれのいぶしの倍率を掛けた和 */
+static void crucible_hit(u8 i)
+{
+    u8 s = st[i], j;
+    u16 pts = 0;
+    s16 x = sx[i], y = sy[i];
+    g_hm_on = 0;
+    g_cr_hits++;
+    for (j = 0; j < NMAX; j++) {
+        if (st[j] != s)
+            continue;
+        pts += tarn_pts(stone_score[s - 1], tarn[j]);
+        st[j] = 0;
+        wake_area(sx[j], sy[j], r88[s] + 2 * 256, 0); /* 支えを失った石を起こす */
+    }
+    add_score(pts);
+    hitstop = 8;
+    pcm_req = PCM_BURNER;
+    sfx_play(SFX_BONUS);
+    fx_popup(x, y, pts, 1);
+    fx_sparkle(x, y, 3, 20);
+}
+
+/* 落ちている道具を nf フレーム分進め、下の 3 ブロックが石に触れたら、金槌は叩き、るつぼは溶かす */
 static void hammer_step(u8 nf)
 {
     s16 hx, hy;
@@ -602,7 +636,10 @@ static void hammer_step(u8 nf)
         if ((u16)dx >= lim || (u16)dy >= lim)
             continue;
         if ((u16)dx * (u16)dx + (u16)dy * (u16)dy < lim * lim) {
-            hammer_hit(i);
+            if (g_hm_kind == CRUCIBLE)
+                crucible_hit(i);
+            else
+                hammer_hit(i);
             return;
         }
     }
@@ -611,7 +648,7 @@ static void hammer_step(u8 nf)
 /* ------------------------------------------------------------------ 操作 */
 static void clamp_hold(void)
 {
-    s16 r = hold_st == HAMMER ? HM_R : r88[hold_st];
+    s16 r = hold_st >= HAMMER ? HM_R : r88[hold_st];
     if (hold_x < BOX_L * 256 + r)
         hold_x = BOX_L * 256 + r;
     if (hold_x > BOX_R * 256 - r)
@@ -621,8 +658,9 @@ static void clamp_hold(void)
 static void drop(void)
 {
     u8 i;
-    if (hold_st == HAMMER) {
+    if (hold_st >= HAMMER) {
         g_hm_on = 1;
+        g_hm_kind = hold_st;
         hm_x = hold_x;
         hm_y = DEAD_Y * 256 - HM_R;
         hm_vy = 0;
@@ -758,7 +796,7 @@ static void game_init(void)
     pop_t[0] = pop_t[1] = 0;
     spk_t[0] = spk_t[1] = spk_t[2] = 0;
     auto_tx = 20;
-    g_hm_on = g_hm_hits = 0;
+    g_hm_on = g_hm_hits = g_cr_hits = 0;
     since_hm = 0;
     tarn_cnt = g_tarn_go = 0;
     g_frames = g_steps = 0;
