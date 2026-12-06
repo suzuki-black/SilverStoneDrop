@@ -3,6 +3,8 @@
 ; 割り込みは BIOS の 0038h を通り、フック H.KEYI（走査線割込み）と H.TIMI（垂直帰線）で受ける（指示書 5.4・10章）。
 ;   H.TIMI（垂直帰線）: 上の帯を SCREEN 1 にする。時計を進め、音のドライバを動かす。
 ;   H.KEYI（走査線 SPLIT_LINE）: 下の帯を SCREEN 3 にする。表示するパターンジェネレータ（R#4）もここで決める。
+;   タイトルでは g_split_sel = 1 にして、さらに途中の帯を SCREEN 1 へ戻す（分割の表 sp_title。split_fh が
+;   1 つ分けるごとに、次に分ける行を R#19 に書く）。
 ; BIOS は H.KEYI を呼ぶ前にレジスタを全部積むので、フックの中ではどのレジスタを使ってもよい。
 ;
 ; VRAM への転送は 16 バイトごとに「DI → 番地を書く → 16 バイト → EI」とする。割り込みの中で VDP のレジスタを
@@ -39,7 +41,7 @@ _backbuf	== 0xC100		; 裏画面 1536 バイト（VRAM のパターンジェネ�
 
 	.area	_DATA
 _g_tick::	.ds	2	; 垂直帰線ごとに +1
-_g_r1x::	.ds	1	; R#1 に足すビット（1 = スプライトを 2 倍に拡大。タイトルの著作権表示が使う）
+_g_r1x::	.ds	1	; R#1 に足すビット（1 = スプライトを 2 倍に拡大）。いまは使う所が無く、0 のまま
 _g_front::	.ds	1	; 下の帯で表示しているパターンジェネレータ（R#4 = 0 / 1）
 _g_flip_req::	.ds	1	; 1 = 次の分割で g_flip_to を表示する
 _g_flip_to::	.ds	1
@@ -57,6 +59,8 @@ st_y0:		.ds	1
 sc_left:	.ds	1
 st_big:		.ds	1
 pl_due:		.ds	1
+_g_split_sel::	.ds	1	; 画面の分け方（0 = ふつう、1 = タイトル。sys.h）
+sp_ptr:		.ds	2	; 分割の表の、次に使う所
 
 	.area	_CODE
 
@@ -79,12 +83,32 @@ _sys_install::
 	ld	(H_TIMI + 4), a
 	ret
 
-; 走査線割込み: S#1 の FH を見て、立っていれば水平帰線を待って SCREEN 3 にする
+; 走査線割込み: S#1 の FH を見て、立っていれば分割の表のとおりに切り替える
 hkeyi:
 	VREG	#1, 15
 	in	a, (0x99)
 	rrca
-	jr	nc, 9$
+	call	c, split_fh
+	VREG	#0, 15
+	ret
+
+; 分割の表: (切り替える先 1 = SCREEN 3 / 0 = SCREEN 1, 次に分ける行 R#19。0 = もう分けない) の並び。
+; 最初の切り替えはいつも SPLIT_LINE の終わり。行 N の終わりで切り替えると、ライン N+1 から新しいモードになる。
+; タイトルの SCREEN 1 の帯（100〜111・172〜191）は、文字の行（13 = 104〜111、22 = 176〜183）より上を広めに取る
+; （割り込みが遅れても文字が欠けないように。広げた所は空白の行が見える）。
+sp_game:	.db	1, 0
+sp_title:	.db	1, 99, 0, 111, 1, 171, 0, 0
+
+; 水平帰線を待って、表の 1 つ分を切り替える。A・BC・HL を壊す
+split_fh:
+	ld	hl, (sp_ptr)
+	ld	a, (hl)
+	inc	hl
+	ld	c, (hl)
+	inc	hl
+	ld	(sp_ptr), hl
+	or	a, a
+	jr	z, 5$
 	ld	a, (_g_flip_req)
 	or	a, a
 	jr	z, 1$
@@ -93,28 +117,60 @@ hkeyi:
 	xor	a, a
 	ld	(_g_flip_req), a
 1$:
-	VREG	#2, 15
 	ld	a, (_g_front)
 	ld	b, a
-2$:
-	in	a, (0x99)		; S#2 の HR（水平帰線中）を待つ
-	and	a, #0x20
-	jr	z, 2$
+	; 3 つのレジスタを書き終えるまでに 1 ライン近くかかるので、途中の組み合わせが 1 ライン見える。
+	; 途中が空白になる順番にする: 先にモード（R#1）→ R#4 → R#2。途中は「SCREEN 3 で、名前は帯の空白の行
+	; （0x20）」なので、文字の空白（0）か、裏画面の左端の 2 ブロック（背景）が見える
+	call	wait_hr
+	VREG1	#R1_MC
 	ld	a, b
 	out	(0x99), a
 	ld	a, #0x84
 	out	(0x99), a
 	VREG	#R2_MC, 2
-	VREG1	#R1_MC
-9$:
-	VREG	#0, 15
+	jr	8$
+5$:
+	; 逆向きも、途中が「SCREEN 3 で、名前は帯の空白の行」になるよう R#2 → R#4 → R#1
+	call	wait_hr
+	VREG	#R2_TXT, 2
+	VREG	#R4_TXT, 4
+	VREG1	#R1_TXT
+8$:
+	ld	a, c
+	or	a, a
+	ret	z
+	out	(0x99), a
+	ld	a, #0x80 + 19
+	out	(0x99), a
 	ret
 
-; 垂直帰線: 上の帯を SCREEN 1 にする（表示の外なので順番は問わない）
-htimi:
+wait_hr:
+	VREG	#2, 15
+1$:
+	in	a, (0x99)		; S#2 の HR（水平帰線中）を待つ
+	and	a, #0x20
+	jr	z, 1$
+	ret
+
+; 上の帯を SCREEN 1 にして、分割の表を頭に戻す（垂直帰線で。表示の外なので順番は問わない）。A・HL を壊す
+split_top:
 	VREG1	#R1_TXT
 	VREG	#R2_TXT, 2
 	VREG	#R4_TXT, 4
+	ld	hl, #sp_game
+	ld	a, (_g_split_sel)
+	or	a, a
+	jr	z, 1$
+	ld	hl, #sp_title
+1$:
+	ld	(sp_ptr), hl
+	VREG	#SPLIT_LINE, 19
+	ret
+
+; 垂直帰線
+htimi:
+	call	split_top
 	ld	hl, (_g_tick)
 	inc	hl
 	ld	(_g_tick), hl
@@ -128,6 +184,10 @@ htimi:
 ; ---------------------------------------------------------------------------
 _vdp_split_on::
 	di
+	xor	a, a
+	ld	(_g_split_sel), a
+	ld	hl, #sp_game
+	ld	(sp_ptr), hl
 	VREG	#SPLIT_LINE, 19
 	VREG	#R0_VAL, 0
 	VREG1	#R1_TXT
@@ -751,7 +811,7 @@ _seg2::
 ; void pcm_play(u8 id) — PCM を鳴らす（終わるまで戻らない。指示書 8.2）
 ;   PCM のセグメントの先頭: id ごとに (番地 2 バイト, 長さ 2 バイト)。8 ビット符号なし、約 8kHz（32 カウントごと）。
 ;   鳴らしている間は割り込みを止めるので、画面の分割は自分で行う:
-;     S#1 の FH（走査線 SPLIT_LINE）→ 下の帯を SCREEN 3 に、S#2 の VR が立ったら → 上の帯を SCREEN 1 に。
+;     S#1 の FH → 分割の表のとおりに切り替え（split_fh）、S#2 の VR が立ったら → 上の帯を SCREEN 1 に（split_top）。
 ;   時計（g_tick）はこの間止まる（ヒットストップの間だけ鳴らす前提）。BGM と効果音は垂直帰線ごとに pl_to_txt で進める。
 ; ---------------------------------------------------------------------------
 _pcm_play::
@@ -794,7 +854,7 @@ pl_loop:
 	VREG	#1, 15
 	in	a, (0x99)
 	rrca
-	call	c, pl_to_mc
+	call	c, pl_fh
 	VREG	#2, 15
 	in	a, (0x99)
 	and	a, #0x40
@@ -830,36 +890,25 @@ pl_loop:
 	ei
 	ret
 
-pl_to_mc:
-	ld	a, (_g_flip_req)
-	or	a, a
-	jr	z, 1$
-	ld	a, (_g_flip_to)
-	ld	(_g_front), a
-	xor	a, a
-	ld	(_g_flip_req), a
-1$:
-	ld	a, (_g_front)
-	out	(0x99), a
-	ld	a, #0x84
-	out	(0x99), a
-	VREG	#R2_MC, 2
-	VREG1	#R1_MC
+; BC（残りの長さ）・HL（サンプル）・D（VR の前の値）を残す
+pl_fh:
+	push	bc
+	push	hl
+	call	split_fh
+	pop	hl
+	pop	bc
 	ret
 
 pl_to_txt:
-	VREG1	#R1_TXT
-	VREG	#R2_TXT, 2
-	VREG	#R4_TXT, 4
+	push	bc
+	push	de
+	push	hl
+	call	split_top
 	; PCM の間も BGM と効果音を進める（割り込みの代わり。止めるとテンポが遅れて聞こえる）。
 	; snd_tick は数百 µs かかることがあり、その間のサンプルは次の周でまとめて出る（pl_due で追いつく）
 	ld	a, (_g_snd_on)
 	or	a, a
-	ret	z
-	push	bc
-	push	de
-	push	hl
-	call	_snd_tick
+	call	nz, _snd_tick
 	pop	hl
 	pop	de
 	pop	bc

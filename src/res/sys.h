@@ -48,6 +48,9 @@ typedef unsigned long u32;
 extern u8 backbuf[1536];
 extern volatile u16 g_tick;
 extern volatile u8 g_front, g_flip_req, g_snd_on;
+/* 画面の分け方（次の垂直帰線から）。0 = 上 16 ラインだけ SCREEN 1、
+   1 = タイトル: さらにライン 100〜111 と 172〜191 も SCREEN 1（帯の文字の行 13 と 22 が見える） */
+extern volatile u8 g_split_sel;
 extern u8 g_pen;
 extern u16 g_len;
 extern u16 g_vdp_us;
@@ -97,7 +100,7 @@ void band_num(u8 x, u8 y, u32 v, u8 digits);
 void spr_clear(void);
 void spr_flush(void);                          /* g_sat を VRAM へ */
 extern u8 g_sat[4 * 8 + 1];
-extern u8 g_r1x; /* R#1 に足すビット（1 = スプライトを 2 倍に拡大） */
+extern u8 g_r1x; /* R#1 に足すビット（1 = スプライトを 2 倍に拡大）。いまは使う所が無く、0 のまま */
 void spr_pattern(u8 no, const u8 *p32);
 
 /* snd.c — 音 */
