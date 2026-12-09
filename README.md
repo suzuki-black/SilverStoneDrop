@@ -64,6 +64,7 @@ engraved charms to a jewelled silver skull and, last, a silver dragon.
   screens of code; then come version numbers (0.1, 0.2, 0.3), a release candidate, v1.0 and v2.0. The hammer becomes a revert,
   the crucible a bulk close of duplicates, and stale pull requests turn grey. Colours, sounds, the title and the game-over text
   change with the theme; the rules and scores stay the same. Switch themes on a hidden config screen reached from the title.
+- **Sound test** on the same config screen: the music, every sound effect and the PCM sounds of the current theme.
 - **Physics:** fixed-point (8.8) for up to 64 stones, written in R800 assembly. Falls back from 60 to 30 fps when busy.
 - **Music:** MSX-MUSIC (YM2413) with a PSG detuned double and PSG noise drums, all original. The title voice is turboR
   internal PCM, generated with Flite.
@@ -93,7 +94,7 @@ Stones you drop are stages 1–5. Two stage-12 stones vanish together for 4096. 
 | Space / trigger A | Drop · start |
 | **F1** | Pause / resume (a software pause). Please don't use the turboR's own pause key |
 | ESC (while paused) | Give up |
-| ↑↑↓↓←→←→ B A on the title screen | Hidden config screen (THEME: silver / MERGE MODE). ↑↓ choose, ←→ change, ESC returns |
+| ↑↑↓↓←→←→ B A on the title screen | Hidden config screen (THEME: silver / MERGE MODE; SOUND: sound test). ↑↓ choose, ←→ change, Space plays a sound, ESC returns |
 
 ### Requirements
 - **Target hardware: MSX turboR** (FS-A1ST / FS-A1GT). The R800 and the turboR PCM are required.
@@ -197,6 +198,7 @@ names, logos or mascots. The icon on its large stones is the author's own.
 - **2 つのテーマ:** 銀と宝石の版と、石がプルリクエストになる **MERGE MODE**。小さい石は白黒のソースの画面、
   そこから版の数字（0.1・0.2・0.3）、リリース候補、v1.0、v2.0 へ。金槌は revert、るつぼは重複の一括クローズになり、放置された PR は灰色になります。
   色・音・タイトル・ゲームオーバーの言葉がテーマで変わり、ルールと得点は同じです。テーマはタイトルから入る隠しのコンフィグ画面で替えます。
+- **サウンドテスト:** 同じコンフィグ画面で、曲・すべての効果音・いまのテーマの PCM を鳴らせます。
 - **物理:** 8.8 固定小数点で、石は最大 64 個。R800 のアセンブリで書いています。重いときは 60fps から 30fps に落とします。
 - **音楽:** MSX-MUSIC（YM2413）に、PSG のデチューンとノイズのドラムを重ねた、すべてオリジナルの曲。タイトルの声は turboR 内蔵 PCM で、Flite で作りました。
 
@@ -225,7 +227,7 @@ names, logos or mascots. The icon on its large stones is the author's own.
 | スペース・トリガ A | 落とす・開始 |
 | **F1** | 一時停止・再開（ソフトウェアの一時停止）。turbo R 本体のポーズキーは使わないでください |
 | ESC（一時停止中） | やめる |
-| タイトルで ↑↑↓↓←→←→ B A | 隠しのコンフィグ画面（THEME: 銀 / MERGE MODE）。↑↓ で選ぶ、←→ で替える、ESC で戻る |
+| タイトルで ↑↑↓↓←→←→ B A | 隠しのコンフィグ画面（THEME: 銀 / MERGE MODE、SOUND: サウンドテスト）。↑↓ で選ぶ、←→ で替える、スペースで鳴らす、ESC で戻る |
 
 ### 動作環境
 - **MSX turboR**（FS-A1ST / FS-A1GT）。R800 と turboR の PCM を使います。

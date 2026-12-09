@@ -2,7 +2,8 @@
 #  SilverStoneDrop — 「石×シルバーアクセ」落ちもの合体パズル（MSX turbo R 専用）
 #
 #  make          build/SilverStoneDrop.rom（ASCII8 メガロム 256KB）
-#  make test     openMSX で自動プレイして、画面と計測値を build/run に残す
+#  make test     openMSX で自動プレイして、画面と計測値を build/run に残す（RAM 512KB の機械）
+#  make test256  同じ試験を、増設していない RAM 256KB の機械で（結果は build/run256）
 #  make run      作者が遊ぶ起動（~/.openMSX/share/settings_play.xml を使う）
 #  make clean
 # ============================================================================
@@ -32,7 +33,7 @@ GAME_OBJ = $(B)/modhead.rel $(B)/game.rel $(B)/fast.rel $(B)/phys.rel $(B)/gfx_g
 TITLE_OBJ = $(B)/modhead.rel $(B)/title.rel $(B)/ressyms.rel
 HDR = src/res/sys.h $(B)/music.h
 
-.PHONY: all clean test run
+.PHONY: all clean test test256 run
 all: $(ROM)
 
 $(B):
@@ -102,6 +103,23 @@ test: $(ROM) | $(OMSX_SET)
 	  timeout $(TIMEOUT) $(OPENMSX) -setting $(abspath $(OMSX_SET)) -command "set mute on" \
 	  -machine $(MACHINE) -carta $(ROM) -romtype ASCII8 -script $(abspath tools/test.tcl) ; true
 	@cat $(RUN)/log.txt
+
+# 増設していない RAM 256KB の turbo R でも同じ試験をする（作者の決まり、docs/決定記録.md 2026-12-09）。
+#   作者の 512KB の機械の定義を写して、大きさだけ 256KB にする。定義は build/run256/ud に置き、
+#   作者の ~/.openMSX/share/machines には足さない。openMSX が作る persistent のフォルダは終わったら消す。
+RUN256 = $(B)/run256
+M256 = SSD_A1ST_256K
+test256: $(ROM) | $(OMSX_SET)
+	@mkdir -p $(RUN256)/ud/machines
+	sed 's|<size>512</size>|<size>256</size>|' ~/.openMSX/share/machines/My_FS-A1ST_512K.xml > $(RUN256)/ud/machines/$(M256).xml
+	@grep -q '<size>256</size>' $(RUN256)/ud/machines/$(M256).xml
+	ln -sfn ~/.openMSX/share/systemroms $(RUN256)/ud/systemroms
+	OPENMSX_USER_DATA=$(abspath $(RUN256)/ud) \
+	SSD_OUT=$(abspath $(RUN256)) SSD_NOI=$(abspath $(B)/game.noi) SSD_RES=$(abspath $(B)/res.noi) SSD_SEC=$${SSD_SEC:-60} \
+	  timeout $(TIMEOUT) $(OPENMSX) -setting $(abspath $(OMSX_SET)) -command "set mute on" \
+	  -machine $(M256) -carta $(ROM) -romtype ASCII8 -script $(abspath tools/test.tcl) ; true
+	rm -rf ~/.openMSX/persistent/$(M256)
+	@cat $(RUN256)/log.txt
 
 run: $(ROM)
 	$(OPENMSX) -setting ~/.openMSX/share/settings_play.xml -machine $(MACHINE) -carta $(ROM) -romtype ASCII8

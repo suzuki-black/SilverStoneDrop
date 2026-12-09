@@ -100,7 +100,6 @@ void band_num(u8 x, u8 y, u32 v, u8 digits);
 void spr_clear(void);
 void spr_flush(void);                          /* g_sat を VRAM へ */
 extern u8 g_sat[4 * 8 + 1];
-extern u8 g_r1x; /* R#1 に足すビット（1 = スプライトを 2 倍に拡大）。いまは使う所が無く、0 のまま */
 void spr_pattern(u8 no, const u8 *p32);
 
 /* snd.c — 音 */

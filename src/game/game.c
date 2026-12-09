@@ -180,8 +180,8 @@ static void panel_draw(void)
     if (next_st >= HAMMER) {
         bb_stone((next_st == CRUCIBLE ? crucible_gfx : hammer_gfx)[(NEXT_X - 3) & 1], POS(NEXT_X - 3, NEXT_Y - 3));
     } else if (next_st) {
-        u8 d = stone_diam[next_st - 1];
-        u8 bx = NEXT_X - d / 2, by = NEXT_Y - d / 2;
+        u8 h = stone_diam[next_st - 1] >> 1; /* 半径。d / 2 と書くと SDCC が warning 110 を出す */
+        u8 bx = NEXT_X - h, by = NEXT_Y - h;
         bb_stone(stone_gfx[(next_st - 1) * 8 + (bx & 1)], POS(bx, by));
     }
     for (i = 0; i < NSTAGE; i++) {

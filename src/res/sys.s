@@ -30,10 +30,9 @@ _backbuf	== 0xC100		; 裏画面 1536 バイト（VRAM のパターンジェネ�
 	out	(0x99), a
 	.endm
 
-	; R#1 は g_r1x（スプライトの拡大 MAG = 1）を足して書く
+	; R#1 を書く
 	.macro	VREG1	val
-	ld	a, (_g_r1x)
-	or	a, val
+	ld	a, val
 	out	(0x99), a
 	ld	a, #0x81
 	out	(0x99), a
@@ -41,7 +40,6 @@ _backbuf	== 0xC100		; 裏画面 1536 バイト（VRAM のパターンジェネ�
 
 	.area	_DATA
 _g_tick::	.ds	2	; 垂直帰線ごとに +1
-_g_r1x::	.ds	1	; R#1 に足すビット（1 = スプライトを 2 倍に拡大）。いまは使う所が無く、0 のまま
 _g_front::	.ds	1	; 下の帯で表示しているパターンジェネレータ（R#4 = 0 / 1）
 _g_flip_req::	.ds	1	; 1 = 次の分割で g_flip_to を表示する
 _g_flip_to::	.ds	1

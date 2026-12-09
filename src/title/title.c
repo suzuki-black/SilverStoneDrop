@@ -64,10 +64,11 @@ static u8 pressed(void)
 /* タイトルの絵（ブロックの画面）を描いて pic に取っておく。テーマを替えたら描き直す */
 static u8 pic[1536];
 
-static void stones_row(u8 y)
+/* 進化の並び（1〜n 段階目）を、左端 x から下にそろえて並べ、下に床を引く */
+static void stones_row(u8 x, u8 y, u8 n)
 {
-    u8 i, x = 3;
-    for (i = 1; i <= 8; i++) { /* 進化の並び（1〜8 段階目）を下にそろえて */
+    u8 i;
+    for (i = 1; i <= n; i++) {
         u8 d = stone_diam[i - 1];
         stone_at(i, x, y - d);
         x += d + 1;
@@ -83,7 +84,7 @@ static void title_pic(void)
     g_pen = 2;
     bb_text(9, 6, "SILVER STONE");
     big_text(17, 13, "DROP", 2, 3);
-    stones_row(41); /* 床をライン 168〜171 に。その下（172〜）は著作権表示の帯 */
+    stones_row(3, 41, 8); /* 床をライン 168〜171 に。その下（172〜）は著作権表示の帯 */
     {
         u8 *d = pic;
         const u8 *s = backbuf;
@@ -105,16 +106,62 @@ static void title_band(void)
 }
 
 /* 隠しのコンフィグ画面（タイトルで隠しコマンド。docs/決定記録.md 2026-12-06）。
-   項目を上下で選ぶメニュー。項目を足すときは CF_ の番号と cf_label に足し、左右・決定の処理を書く
-   （サウンドテストなどを後で足す予定）。最後の項目 EXIT かエスケープでタイトルへ戻る */
-enum { CF_THEME, CF_EXIT, CF_N };
-static const char *const cf_label[CF_N] = {"THEME", "EXIT"};
-static const u8 cf_y[CF_N] = {14, 31};
+   項目を上下で選ぶメニュー。項目を足すときは CF_ の番号と cf_label・cf_y に足し、左右・決定の処理を書く。
+   最後の項目 EXIT かエスケープでタイトルへ戻る */
+enum { CF_THEME, CF_SOUND, CF_EXIT, CF_N };
+static const char *const cf_label[CF_N] = {"THEME", "SOUND", "EXIT"};
+static const u8 cf_y[CF_N] = {11, 23, 35};
+
+/* サウンドテスト（docs/決定記録.md 2026-12-09）。左右で選び、スペースで鳴らす。
+   0 = 曲（頭から鳴らし直す）、1〜17 = 効果音（SFX_ の番号の順）、18〜21 = PCM（pcm_play の番号 0〜3）。
+   効果音と PCM は、いまのテーマの音が鳴る */
+#define ST_SE 1
+#define ST_PCM (ST_SE + SFX_WARN + 1)
+#define ST_N (ST_PCM + 4)
+static const char *const se_name[SFX_WARN + 1] = {
+    "DROP", "MERGE 2", "MERGE 3", "MERGE 4", "MERGE 5", "MERGE 6", "MERGE 7", "MERGE 8", "MERGE 9",
+    "MERGE 10", "MERGE 11", "HAMMER", "BONUS", "OVER", "PAUSE", "START", "WARN"};
+static const char *const pcm_name[NTHEME][4] = {
+    {"HAMMER", "BURNER", "ANVIL", "VOICE"},
+    {"NOTIFY", "RELEASE", "MERGED", "VOICE"}}; /* MERGE MODE の PCM（指示書 13 章） */
+static char st_buf[16];
+
+static const char *st_text(u8 k)
+{
+    const char *a, *b;
+    char *d = st_buf;
+    if (k == 0)
+        return "MUSIC";
+    if (k < ST_PCM) {
+        a = "SE ";
+        b = se_name[k - ST_SE];
+    } else {
+        a = "PCM ";
+        b = pcm_name[g_theme][k - ST_PCM];
+    }
+    while (*a)
+        *d++ = *a++;
+    while (*b)
+        *d++ = *b++;
+    *d = 0;
+    return st_buf;
+}
+
+/* 「< 名前 >」を真ん中に寄せて描く（1 文字 4 ブロック） */
+static void value_line(u8 y, const char *s)
+{
+    u8 n = 0;
+    while (s[n])
+        n++;
+    bb_text(30 - n * 2, y, "<");
+    bb_text(34 - n * 2, y, s);
+    bb_text(34 + n * 2, y, ">");
+}
 
 static void config_main(void)
 {
     u16 t;
-    u8 e, cur = 0, redraw = 1;
+    u8 e, cur = 0, redraw = 1, snd = 0;
     band_clear();
     band_text(1, 0, "UP/DOWN:SELECT LEFT/RIGHT:SET");
     band_text(1, 1, "SPACE:OK  ESC:BACK");
@@ -139,12 +186,25 @@ static void config_main(void)
             sfx_play(SFX_PAUSE);
             redraw = 1;
         }
+        if (cur == CF_SOUND) {
+            if (e & (IN_LEFT | IN_RIGHT)) {
+                snd = (e & IN_LEFT) ? (snd ? snd - 1 : ST_N - 1) : (snd + 1 == ST_N ? 0 : snd + 1);
+                redraw = 1;
+            }
+            if (e & IN_A) {
+                if (snd == 0)
+                    bgm_play(1);
+                else if (snd < ST_PCM)
+                    sfx_play(snd - ST_SE);
+                else
+                    pcm_play(snd - ST_PCM); /* 鳴り終わるまで戻らない（その間も曲は進む） */
+                in_prev = 0xFF;
+            }
+        }
         if ((e & IN_ESC) || (cur == CF_EXIT && (e & IN_A)))
             break;
         if (redraw) {
-            u8 i, n = 0;
-            while (n < 12 && theme_name[n])
-                n++;
+            u8 i;
             g_pen = 0;
             bb_rect(0, 0, 64, 48);
             g_pen = 2;
@@ -156,10 +216,10 @@ static void config_main(void)
                 bb_text(8, cf_y[i], cf_label[i]);
             }
             g_pen = cur == CF_THEME ? 14 : 3;
-            bb_text(30 - n * 2, cf_y[CF_THEME] + 8, "<");
-            bb_text(34 - n * 2, cf_y[CF_THEME] + 8, theme_name);
-            bb_text(34 + n * 2, cf_y[CF_THEME] + 8, ">");
-            stones_row(45);
+            value_line(cf_y[CF_THEME] + 6, theme_name);
+            g_pen = cur == CF_SOUND ? 14 : 3;
+            value_line(cf_y[CF_SOUND] + 6, st_text(snd));
+            stones_row(27, 45, 6); /* テーマの見本（右下。EXIT と重ならない 1〜6 段階目） */
             redraw = 0;
             t = 0;
         }
