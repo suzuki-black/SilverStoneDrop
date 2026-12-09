@@ -36,6 +36,7 @@ engraved charms to a jewelled silver skull and, last, a silver dragon.
 - [Stones](#stones)
 - [Controls](#controls)
 - [Requirements](#requirements)
+- [Download](#download)
 - [Building](#building)
 - [Running](#running)
 - [Project structure](#project-structure)
@@ -102,6 +103,10 @@ Stones you drop are stages 1–5. Two stage-12 stones vanish together for 4096. 
   [openMSX](https://openmsx.org/) with a machine built from a dumped turboR BIOS.
 - It has not been run on real hardware yet. The author's machine is not in good shape, so testing on real hardware may have to wait.
 
+### Download
+The ROM is on the [Releases page](https://github.com/suzuki-black/SilverStoneDrop/releases/latest). `SilverStoneDrop-0.0.1.zip` holds
+`SilverStoneDrop [ASCII8].rom`, a 256 KB ASCII8 MegaROM image, and the license. It needs an MSX turboR (or openMSX with a turboR machine).
+
 ### Building
 Requires [SDCC](https://sdcc.sourceforge.net/) and Python 3 with Pillow. [Flite](http://www.festvox.org/flite/)
 is needed only to regenerate the title voice (`python3 tools/gen_voice.py assets/voice_title.u8`).
@@ -139,6 +144,7 @@ docs/          development notes; media/ holds the screenshots in this README
 - **[Design spec / 指示書](docs/指示書.md)** — what the game is and how it is built.
 - **[Decisions / 決定記録](docs/決定記録.md)** — the author's decisions and where the game departs from the spec, with dates and reasons.
 - **[Received materials / 台帳](docs/台帳.md)**.
+- **[CHANGELOG](CHANGELOG.md)**.
 
 ### Scope & honest positioning
 The basic play is the familiar "drop and merge" puzzle. The tarnish score, the hammer and the crucible are this game's own rules,
@@ -173,6 +179,7 @@ names, logos or mascots. The icon on its large stones is the author's own.
 - [石](#石)
 - [操作](#操作)
 - [動作環境](#動作環境)
+- [ダウンロード](#ダウンロード)
 - [ビルド](#ビルド)
 - [実行](#実行)
 - [ディレクトリ構成](#ディレクトリ構成)
@@ -235,6 +242,10 @@ names, logos or mascots. The icon on its large stones is the author's own.
   実機の BIOS を吸い出した機種定義を使って行っています。
 - 実機ではまだ動かしていません。作者の実機の調子が悪く、実機での確認はしばらくできないかもしれません。
 
+### ダウンロード
+ROM は [Releases のページ](https://github.com/suzuki-black/SilverStoneDrop/releases/latest)にあります。`SilverStoneDrop-0.0.1.zip` の中身は
+256KB の ASCII8 メガROM イメージ `SilverStoneDrop [ASCII8].rom` とライセンスです。MSX turboR（または turboR の機種を使う openMSX）で動きます。
+
 ### ビルド
 [SDCC](https://sdcc.sourceforge.net/) と Python 3（Pillow）が必要です。
 [Flite](http://www.festvox.org/flite/) はタイトルの声を作り直すときだけ使います（`python3 tools/gen_voice.py assets/voice_title.u8`）。
@@ -272,6 +283,7 @@ docs/          開発ノート。media/ はこの README の画面写真
 - **[指示書](docs/指示書.md)** — どんなゲームで、どう作るか。
 - **[決定記録](docs/決定記録.md)** — 作者の決定と、指示書から外れたところ（日付と理由つき）。
 - **[台帳](docs/台帳.md)** — 受け取った資料。
+- **[CHANGELOG](CHANGELOG.md)**。
 
 ### 位置づけ
 基本の遊びは、おなじみの「落として合体させる」パズルです。いぶし銀の得点・金槌・るつぼは本作の独自のルールで、

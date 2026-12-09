@@ -4,6 +4,7 @@
 #  make          build/SilverStoneDrop.rom（ASCII8 メガロム 256KB）
 #  make test     openMSX で自動プレイして、画面と計測値を build/run に残す（RAM 512KB の機械）
 #  make test256  同じ試験を、増設していない RAM 256KB の機械で（結果は build/run256）
+#  make release  配布の zip（build/SilverStoneDrop-$(VERSION).zip。ROM とライセンス）
 #  make run      作者が遊ぶ起動（~/.openMSX/share/settings_play.xml を使う）
 #  make clean
 # ============================================================================
@@ -15,6 +16,8 @@ AS = sdasz80
 PYTHON = python3
 B = build
 NAME = SilverStoneDrop
+# 版の番号。上げるときは CHANGELOG.md の見出しと README のダウンロードの節も合わせる
+VERSION = 0.0.1
 ROM = $(B)/$(NAME).rom
 MACHINE ?= My_FS-A1ST_512K
 OPENMSX ?= openmsx
@@ -33,7 +36,7 @@ GAME_OBJ = $(B)/modhead.rel $(B)/game.rel $(B)/fast.rel $(B)/phys.rel $(B)/gfx_g
 TITLE_OBJ = $(B)/modhead.rel $(B)/title.rel $(B)/ressyms.rel
 HDR = src/res/sys.h $(B)/music.h
 
-.PHONY: all clean test test256 run
+.PHONY: all clean test test256 run release
 all: $(ROM)
 
 $(B):
@@ -123,6 +126,19 @@ test256: $(ROM) | $(OMSX_SET)
 
 run: $(ROM)
 	$(OPENMSX) -setting ~/.openMSX/share/settings_play.xml -machine $(MACHINE) -carta $(ROM) -romtype ASCII8
+
+# 配布の zip: 「SilverStoneDrop [ASCII8].rom」（WebMSX などが中身の種類を名前で見分ける）と LICENSE
+DIST = $(B)/dist/$(NAME)-$(VERSION)
+release: $(ROM)
+	@grep -q '^## \[$(VERSION)\]' CHANGELOG.md || { echo "CHANGELOG.md に [$(VERSION)] の見出しが無い"; exit 1; }
+	@grep -q '$(NAME)-$(VERSION).zip' README.md || { echo "README.md のダウンロードの節が $(VERSION) になっていない"; exit 1; }
+	rm -rf $(DIST) $(B)/$(NAME)-$(VERSION).zip
+	mkdir -p $(DIST)
+	cp $(ROM) "$(DIST)/$(NAME) [ASCII8].rom"
+	cp LICENSE $(DIST)/
+	cd $(B)/dist && zip -q -X -r ../$(NAME)-$(VERSION).zip $(NAME)-$(VERSION)
+	@echo "$(B)/$(NAME)-$(VERSION).zip"
+	@shasum -a 256 $(ROM) | sed 's/ .*//; s/^/ROM SHA-256: /'
 
 clean:
 	rm -rf $(B)
