@@ -22,6 +22,10 @@ engraved charms to a jewelled silver skull and, last, a silver dragon.
     <td><img src="docs/media/merge_v1.png" width="320" alt="MERGE MODE, v1.0"><br><sub><b>v1.0</b> — a release / リリース</sub></td>
     <td><img src="docs/media/merge_v2.png" width="320" alt="MERGE MODE, v2.0"><br><sub><b>v2.0</b> — two v1.0 releases merged / v1.0 が 2 つで v2.0</sub></td>
   </tr>
+  <tr>
+    <td><img src="docs/media/select.png" width="320" alt="Choosing the music"><br><sub><b>MUSIC</b> — choose one of five songs / 5 曲から選ぶ</sub></td>
+    <td><img src="docs/media/ranking.png" width="320" alt="Ranking"><br><sub><b>RANKING</b> — the gap to 5th and your best stone / 5 位までの差と育てた石</sub></td>
+  </tr>
 </table>
 
 **Language:** [🇬🇧 English](#english) · [🇯🇵 日本語](#japanese)
@@ -50,7 +54,7 @@ engraved charms to a jewelled silver skull and, last, a silver dragon.
 - **Platform:** MSX turboR software (2 Mbit (256 KB) ASCII8 MegaROM). The physics assumes the R800.
 - **Genre:** Single-player falling-and-merging puzzle.
 - **Screen:** the top 16 lines are the score band in SCREEN 1; the rest is the play field, NEXT and the evolution chart
-  in SCREEN 3, split by a line interrupt.
+  in SCREEN 3, split by a line interrupt. The title adds a band of SCREEN 12 (YJK) for the picture.
 - **Structure:** title → choose the music → play until the box overflows (a stone stays above the dotted line for 2.5 seconds)
   → top-5 ranking → back to the title. The ranking starts at 5,000 / 4,000 / 3,000 / 2,000 / 1,000. If you miss the top 5,
   it shows your score, how many more points the 5th place needs, and the biggest stone you made.
@@ -140,11 +144,14 @@ src/res/       resident part: VDP and line interrupt, input, sound (OPLL / PSG /
 src/game/      the game: rules and drawing (game.c), physics in R800 assembly (phys.s)
 src/title/     title screen and the hidden config screen
 tools/         generators: stones.py / gen_gfx.py (stones, sprites, band font, theme blocks),
-               theme_pr.py (MERGE MODE art and palette), gen_music.py,
+               theme_pr.py (MERGE MODE art and palette), songs.py / gen_music.py (songs and sound effects),
+               gen_pic.py / prep_title.py (title pictures for SCREEN 12),
                gen_pcm.py, gen_voice.py (title voice, Flite), mkrom.py (MegaROM packer),
                test.tcl (openMSX autoplay test)
 assets/        generated title voice (voice_title.u8), so a normal build needs no Flite;
+               title/ (the title pictures, 256 wide);
                ref/author_icon.png (the author's own profile icon, drawn on MERGE MODE's large stones)
+showcase/      scripts for recording play videos with TurboRShowcase
 docs/          development notes; media/ holds the screenshots in this README
 ```
 
@@ -166,6 +173,7 @@ added to make it more than a copy of that genre.
 ### Credits
 - **Original Concept / Direction:** suzuki-black
 - **Program / Graphics / Music:** Claude Code (Anthropic Claude) — all music is original
+- **Title pictures:** drawn by an image-generation AI at the author's request, fitted to SCREEN 12 by `tools/prep_title.py`
 - **Voices:** [Flite](http://www.festvox.org/flite/) (Carnegie Mellon University), `rms` voice
 
 ### License
@@ -201,6 +209,7 @@ names, logos or mascots. The icon on its large stones is the author's own.
 - **対応機種:** MSX turboR 用ソフト（2 メガビット（256KB）の ASCII8 メガROM）。物理は R800 を前提にしています。
 - **ジャンル:** 1 人用の、落として合体させるパズル。
 - **画面:** 上 16 ラインが SCREEN 1 の得点の帯、残りが SCREEN 3 の箱・NEXT・進化表。走査線割込みで分けています。
+  タイトルは、絵の帯だけ SCREEN 12（YJK）にしています。
 - **構成:** タイトル → 曲を選ぶ → 箱があふれる（点線より上に石が 2.5 秒とどまる）までプレイ → 5 位までのランキング → タイトルへ。
   ランキングの初期値は 5000・4000・3000・2000・1000 点。5 位に入らなかったときは、自分の点と、5 位まであと何点かと、
   いちばん大きく育てた石を出します。
@@ -286,11 +295,14 @@ src/res/       常駐部: VDP と走査線割り込み、入力、音（OPLL・P
 src/game/      ゲーム本体: ルールと描画（game.c）、R800 のアセンブリで書いた物理（phys.s）
 src/title/     タイトル画面と隠しのコンフィグ画面
 tools/         生成ツール: stones.py / gen_gfx.py（石・スプライト・帯の文字・テーマの塊）、
-               theme_pr.py（MERGE MODE の絵とパレット）、gen_music.py、
+               theme_pr.py（MERGE MODE の絵とパレット）、songs.py / gen_music.py（曲と効果音）、
+               gen_pic.py / prep_title.py（SCREEN 12 のタイトルの絵）、
                gen_pcm.py、gen_voice.py（タイトルの声、Flite）、mkrom.py（メガROM の組み立て）、
                test.tcl（openMSX の自動プレイ試験）
 assets/        作ったタイトルの声（voice_title.u8）。ふだんのビルドに Flite は要りません。
+               title/ はタイトルの絵（横 256）。
                ref/author_icon.png は作者自身のプロフィールのアイコン（MERGE MODE の大きい石に描く）
+showcase/      TurboRShowcase でプレイ動画を録るための台本
 docs/          開発ノート。media/ はこの README の画面写真
 ```
 
@@ -312,6 +324,7 @@ docs/          開発ノート。media/ はこの README の画面写真
 ### クレジット
 - **原案・監督:** suzuki-black
 - **プログラム・グラフィック・音楽:** Claude Code (Anthropic Claude)。曲はすべてオリジナル
+- **タイトルの絵:** 作者の頼みで画像生成 AI が描いたもの。`tools/prep_title.py` で SCREEN 12 に合わせています
 - **声:** [Flite](http://www.festvox.org/flite/)（Carnegie Mellon University）の `rms` の声
 
 ### ライセンス
