@@ -8,34 +8,45 @@
 	.area	_CODE
 
 ; ---------------------------------------------------------------------------
-; void field_clear(void) — 箱の内側（ブロックの列 2〜41 = 文字の列 1〜20、全部の行）を背景色にし、
+; void field_clear(void) — 箱の内側（ブロックの列 2〜41 = 文字の列 1〜20、全部の行）を背景の格子にし、
 ;   デッドライン（行 9、偶数の列に色 15）と床（行 47、色 1）を描き直す。壁（文字の列 0・21）とパネルには触れない。
+;   格子は 8 行で繰り返すので、帯ごとに同じ型（game.c の bg_tmpl、文字の列 1〜20 × 8 行 = 160 バイト）を写す
+;   （docs/決定記録.md 2026-12-17）。デッドラインの行は、奇数の列のブロックだけ型の格子を残す。
 ;   game.c の BOX_L / BOX_R / DEAD_Y / FLOOR_Y と合わせる。
 ; ---------------------------------------------------------------------------
 _field_clear::
-	ld	hl, #0xC100 + 8
+	ld	de, #0xC100 + 8
 	ld	b, #6
 1$:
 	push	bc
-	push	hl
-	ld	d, h
-	ld	e, l
-	inc	de
-	ld	(hl), #0
-	ld	bc, #20 * 8 - 1
+	push	de
+	ld	hl, #_bg_tmpl
+	ld	bc, #20 * 8
 	ldir
-	pop	hl
-	inc	h
+	pop	de
+	inc	d
 	pop	bc
 	djnz	1$
-	ld	de, #8
 	ld	hl, #0xC200 + 8 + 1	; 行 9 = 帯 1 の 1 行目
+	ld	de, #_bg_tmpl + 1
 	ld	b, #20
 2$:
-	ld	(hl), #0xF0
-	add	hl, de
+	ld	a, (de)
+	and	a, #0x0F
+	or	a, #0xF0
+	ld	(hl), a
+	ld	a, l
+	add	a, #8
+	ld	l, a
+	ld	a, e
+	add	a, #8
+	ld	e, a
+	jr	nc, 4$
+	inc	d
+4$:
 	djnz	2$
 	ld	hl, #0xC600 + 8 + 7	; 行 47 = 帯 5 の 7 行目
+	ld	de, #8
 	ld	b, #20
 3$:
 	ld	(hl), #0x11

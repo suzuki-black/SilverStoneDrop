@@ -6,8 +6,9 @@ __sfr __at 0x9A port_pal;
 u8 g_sat[4 * 8 + 1];
 
 static const u8 ct1[32] = {
-    /* 0x00〜0x3F: 記号・数字は黄色、罫線（0x17）はいぶし色 */
-    0xE0, 0xE0, 0x30, 0xE0, 0xE0, 0xE0, 0xE0, 0xE0,
+    /* 0x00〜0x1F は使わない文字で、地の色だけ（帯から SCREEN 3 へ切り替えるラインに、名前の表の行 2 の文字 0 と、
+       SCREEN 3 の名前の表の文字 0〜31 が見える。sys.s の split_fh）。0x20〜0x3F: 記号・数字は黄色 */
+    0x00, 0x00, 0x00, 0x00, 0xE0, 0xE0, 0xE0, 0xE0,
     /* 0x40〜0x5F: 英大文字は青白 */
     0xB0, 0xB0, 0xB0, 0xB0,
     0xE0, 0xE0, 0xE0, 0xE0, 0xE0, 0xE0, 0xE0, 0xE0,
@@ -44,6 +45,7 @@ void scr_init(void)
     vdp_reg(7, 0x00);
     vdp_reg(14, 0);
     vdp_reg(23, 0);
+    vdp_reg(25, 0);
 
     pal_load();
 
@@ -69,6 +71,13 @@ void scr_init(void)
     }
     g_len = 768;
     vram_fill(VR_PNT1, ' ');
+    g_len = 32; /* 帯の次の行（行 2）は文字 0（切り替えのラインに見える。上の ct1） */
+    vram_fill(VR_PNT1 + 64, 0);
+    /* タイトルの絵の帯へ切り替える途中に見える名前の表（VR_BLANK = 0xFC00。sys.s の split_fh）。全部空白 */
+    vdp_reg(14, 3);
+    g_len = 1024; /* R#23 を動かしているあいだも空白が見えるよう、表の 32 行ぶん全部 */
+    vram_fill(0x3C00, ' ');
+    vdp_reg(14, 0);
     g_len = 32;
     vram_write(VR_CT1, ct1);
 

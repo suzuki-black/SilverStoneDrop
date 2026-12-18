@@ -30,6 +30,19 @@ _backbuf	== 0xC100		; 裏画面 1536 バイト（VRAM のパターンジェネ�
 	out	(0x99), a
 	.endm
 
+	; VRAM に書く前の DI。タイトルの絵の帯（SCREEN 12）を表示しているあいだは、CPU から見た VRAM の番地の並びが
+	; 変わる（2 つのバンクに振り分けられる）ので、帯が終わるまで待ってから DI する。A を壊す
+	.macro	VDI	?l1, ?l2
+l1:
+	di
+	ld	a, (g_inpic)
+	or	a, a
+	jr	z, l2
+	ei
+	jr	l1
+l2:
+	.endm
+
 	; R#1 を書く
 	.macro	VREG1	val
 	ld	a, val
@@ -59,6 +72,9 @@ st_big:		.ds	1
 pl_due:		.ds	1
 _g_split_sel::	.ds	1	; 画面の分け方（0 = ふつう、1 = タイトル。sys.h）
 sp_ptr:		.ds	2	; 分割の表の、次に使う所
+g_inpic:	.ds	1
+_g_pg2::	.ds	1	; いまページ2 に出しているセグメント（PCM を鳴らしている間はその番号。mus_unmap が戻す先）
+_g_song::	.ds	1	; ゲーム中の曲（0〜NBGM_GAME−1。曲を選ぶ画面で決める）	; 1 = タイトルの絵の帯（SCREEN 12）を表示している（VDI が待つ）
 
 	.area	_CODE
 
@@ -90,12 +106,14 @@ hkeyi:
 	VREG	#0, 15
 	ret
 
-; 分割の表: (切り替える先 1 = SCREEN 3 / 0 = SCREEN 1, 次に分ける行 R#19。0 = もう分けない) の並び。
+; 分割の表: (切り替える先, 次に分ける行 R#19。0 = もう分けない) の並び。切り替える先は
+;   0 = SCREEN 1、1 = SCREEN 3、2 = タイトルの絵（SCREEN 12）、3 = 絵の帯から SCREEN 1 へ戻す。
 ; 最初の切り替えはいつも SPLIT_LINE の終わり。行 N の終わりで切り替えると、ライン N+1 から新しいモードになる。
 ; タイトルの SCREEN 1 の帯（100〜111・172〜191）は、文字の行（13 = 104〜111、22 = 176〜183）より上を広めに取る
 ; （割り込みが遅れても文字が欠けないように。広げた所は空白の行が見える）。
 sp_game:	.db	1, 0
-sp_title:	.db	1, 99, 0, 111, 1, 171, 0, 0
+;   タイトルのライン 16〜99 は絵（SCREEN 12。docs/決定記録.md 2026-12-18）。
+sp_title:	.db	2, 99, 3, 111, 1, 171, 0, 0
 
 ; 水平帰線を待って、表の 1 つ分を切り替える。A・BC・HL を壊す
 split_fh:
@@ -107,6 +125,10 @@ split_fh:
 	ld	(sp_ptr), hl
 	or	a, a
 	jr	z, 5$
+	cp	a, #2
+	jp	z, 6$
+	cp	a, #3
+	jp	z, 7$
 	ld	a, (_g_flip_req)
 	or	a, a
 	jr	z, 1$
@@ -118,8 +140,11 @@ split_fh:
 	ld	a, (_g_front)
 	ld	b, a
 	; 3 つのレジスタを書き終えるまでに 1 ライン近くかかるので、途中の組み合わせが 1 ライン見える。
-	; 途中が空白になる順番にする: 先にモード（R#1）→ R#4 → R#2。途中は「SCREEN 3 で、名前は帯の空白の行
-	; （0x20）」なので、文字の空白（0）か、裏画面の左端の 2 ブロック（背景）が見える
+	; 順番はモード（R#1）→ R#4 → R#2。途中は名前が帯の次の行（SCREEN 1 の行 2）のまま、文字の形が裏画面になる。
+	; openMSX ではモードの切り替えが次のラインから効くので、そのラインの右側は「SCREEN 1 で、形は裏画面」になり、
+	; 裏画面の左上の 2 ブロック（背景の格子）が 1 ドットの点の列に見えていた（作者の指摘 2026-12-18）。
+	; そこで行 2 の名前を文字 0 にして、その色（カラーテーブルの 0 番）を地の色だけにした（scr.c の scr_init）。
+	; SCREEN 3 として見えても、文字 0 の形は空白、裏画面の文字 0 は箱の外の左上（格子も壁も無いブロック）
 	call	wait_hr
 	VREG1	#R1_MC
 	ld	a, b
@@ -127,13 +152,48 @@ split_fh:
 	ld	a, #0x84
 	out	(0x99), a
 	VREG	#R2_MC, 2
-	jr	8$
+	jp	8$
 5$:
 	; 逆向きも、途中が「SCREEN 3 で、名前は帯の空白の行」になるよう R#2 → R#4 → R#1
 	call	wait_hr
 	VREG	#R2_TXT, 2
 	VREG	#R4_TXT, 4
 	VREG1	#R1_TXT
+	jp	8$
+6$:
+	; SCREEN 1 → 絵（SCREEN 12）。モード（R#0）を最後に、次の水平帰線の中で書く。それまでは「SCREEN 1 で、名前の表が
+	; VR_BLANK（全部空白）」なので、途中のラインは地の色に見える。テーマ 1 の絵はページ1 の 128 行下にあり、R#23 で
+	; 選ぶ。R#23 を動かすと走査線割込みの行（R#19）も同じだけずれるので、次に分ける行に足す
+	ld	a, #1
+	ld	(g_inpic), a
+	call	wait_hr_edge
+	VREG	#R2_PIC, 2
+	ld	a, (_g_theme)
+	rrca				; 0 / 0x80
+	ld	b, a
+	out	(0x99), a
+	ld	a, #0x80 + 23
+	out	(0x99), a
+	ld	a, c
+	add	a, b
+	ld	c, a
+	VREG	#R25_YJK, 25
+	call	wait_hr_late
+	VREG	#R0_PIC, 0
+	jp	8$
+7$:
+	; 絵 → SCREEN 1。先にモードだけを水平帰線の中で戻し、残りは次のラインで書く（途中は 6$ と同じく、空白の名前の
+	; 表の SCREEN 1）。ラインの途中でモードを変えると、そこに数ドットの乱れが出るため。
+	; 割り込みが来てから書き終えるまでに 2 ライン近くかかり、その間は絵の続きの行が見えるので、絵の下には地の色の行を
+	; 足してある（tools/gen_pic.py の PAD）。周辺色（R#7）は SCREEN 12 でもパレットの番号なので、書き替えない
+	call	wait_hr_late
+	VREG	#R0_VAL, 0
+	xor	a, a
+	ld	(g_inpic), a
+	call	wait_hr_edge
+	VREG	#0, 23
+	VREG	#R2_TXT, 2
+	VREG	#0, 25
 8$:
 	ld	a, c
 	or	a, a
@@ -151,11 +211,40 @@ wait_hr:
 	jr	z, 1$
 	ret
 
+; 水平帰線の始まりから少し待つ（モードの切り替えを、表示の外に収めるため）。
+; openMSX では HR_LATE = 1〜55 のどれでも境目に乱れが出なかった（2026-12-18）。実機のずれに備えて間を取る
+HR_LATE	= 20
+wait_hr_late:
+	call	wait_hr_edge
+	ld	a, #HR_LATE
+1$:
+	dec	a
+	jr	nz, 1$
+	ret
+
+; 水平帰線の始まりを待つ（いま帰線中なら、次の帰線まで待つ）。絵の帯の境目で使う
+wait_hr_edge:
+	VREG	#2, 15
+1$:
+	in	a, (0x99)
+	and	a, #0x20
+	jr	nz, 1$
+2$:
+	in	a, (0x99)
+	and	a, #0x20
+	jr	z, 2$
+	ret
+
 ; 上の帯を SCREEN 1 にして、分割の表を頭に戻す（垂直帰線で。表示の外なので順番は問わない）。A・HL を壊す
 split_top:
 	VREG1	#R1_TXT
+	VREG	#R0_VAL, 0		; 絵の帯（SCREEN 12）のまま垂直帰線に来たときのため、そのレジスタも戻す
+	VREG	#0, 23
+	VREG	#0, 25
 	VREG	#R2_TXT, 2
 	VREG	#R4_TXT, 4
+	xor	a, a
+	ld	(g_inpic), a
 	ld	hl, #sp_game
 	ld	a, (_g_split_sel)
 	or	a, a
@@ -246,7 +335,7 @@ _vram_write::
 3$:
 	push	bc
 	ld	b, a
-	di
+	VDI
 	ld	a, e
 	out	(0x99), a
 	ld	a, d
@@ -281,7 +370,7 @@ _vram_fill::
 	ld	a, b
 	or	a, c
 	ret	z
-	di
+	VDI
 	ld	a, l
 	out	(0x99), a
 	ld	a, h
@@ -369,7 +458,7 @@ pr_char:
 pr_diff:
 	pop	hl			; HL = 文字の先頭
 	push	bc
-	di
+	VDI
 	ld	a, l
 	out	(0x99), a
 	ld	a, (pr_vadj)
@@ -425,7 +514,7 @@ pr_done:
 ; HL = 元、DE = VRAM 番地、A = 16 バイトの塊の数
 xfer16:
 	push	af
-	di
+	VDI
 	ld	a, e
 	out	(0x99), a
 	ld	a, d
@@ -802,6 +891,18 @@ _theme_set::
 ; ---------------------------------------------------------------------------
 _seg2::
 	ld	(V_SEG2), a
+	ld	(_g_pg2), a
+	out	(0xFE), a
+	ret
+
+; void mus_map(u8 seg) — 曲のセグメントをページ2 に出す（音のドライバが割り込みの中か DI の間に呼ぶ）
+; void mus_unmap(void) — ページ2 を、いま出しているはずのセグメント（g_pg2）に戻す
+;   PCM を鳴らしている間は、ページ2 は PCM のセグメント（pcm_play が g_pg2 を書き替える）
+_mus_map::
+	out	(0xFE), a
+	ret
+_mus_unmap::
+	ld	a, (_g_pg2)
 	out	(0xFE), a
 	ret
 
@@ -820,6 +921,7 @@ _pcm_play::
 	ld	e, (hl)
 	di
 	ld	a, #SEG_PCM
+	ld	(_g_pg2), a
 	out	(0xFE), a
 	ld	l, e
 	ld	h, #0
@@ -838,6 +940,7 @@ _pcm_play::
 	inc	hl
 	ld	a, (hl)
 	add	a, #SEG_PCM
+	ld	(_g_pg2), a
 	out	(0xFE), a		; 音の入っているセグメント
 	ex	de, hl			; HL = サンプル、BC = 長さ
 	ld	a, #0x03
@@ -884,6 +987,7 @@ pl_loop:
 	VREG	#0, 15
 	in	a, (0x99)
 	ld	a, (V_SEG2)
+	ld	(_g_pg2), a
 	out	(0xFE), a
 	ei
 	ret

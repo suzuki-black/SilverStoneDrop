@@ -17,7 +17,7 @@ from stones import DIAM, disc, ring, grid, put
 
 # 指示書 13.4 のパレット案。RGB 各 3 ビット
 PALETTE = [
-    (1, 1, 1),  # 0 背景（暗い灰色）
+    (1, 1, 2),  # 0 背景（青みの暗い灰色。前は (1,1,1)。タイトルの絵（YJK）でも同じ色が出せる色にした。docs/決定記録.md 2026-12-18）
     (3, 3, 4),  # 1 箱の壁
     (7, 6, 1),  # 2 黄色（CI 実行中の枠）
     (4, 4, 4),  # 3 灰色（stale・下書き）
@@ -29,13 +29,14 @@ PALETTE = [
     (5, 2, 7),  # 9 紫（マージ・承認済み）
     (3, 1, 4),  # 10 濃い紫
     (2, 4, 7),  # 11 青（リンク・タグ）
-    (0, 3, 1),  # 12 濃い緑
+    (2, 2, 2),  # 12 背景の格子（インク）。前の濃い緑（いぶしの緑）は灰色にした（docs/決定記録.md 2026-12-17）
     (4, 0, 1),  # 13 濃い赤
     (7, 7, 4),  # 14 文字・UI
     (7, 2, 1),  # 15 警告（デッドライン）
 ]
 
-GREEN, RED, PURPLE, DPURPLE, YELLOW, GREY, LGREY, WHITE, BLUE, DGREEN, DRED = 7, 8, 9, 10, 2, 3, 5, 4, 11, 12, 13
+GREEN, RED, PURPLE, DPURPLE, YELLOW, GREY, LGREY, WHITE, BLUE, DRED = 7, 8, 9, 10, 2, 3, 5, 4, 11, 13
+BG_INK = 12  # 背景の格子の色の番号（石の絵には使わない）
 BLACK = 6
 
 NAMES = ['TYPO FIX', 'README', 'LINT FIX', 'BUG FIX', 'TESTS', 'SMALL FEATURE',
@@ -258,7 +259,7 @@ def art(stage):
 
 TARN_LEVELS = 4
 # stale の色の置き換え: 1 = 枠だけ灰色、2 = 中の色もくすむ、3 = 全部が暗い灰色と黒
-DULL = {GREEN: DGREEN, RED: DRED, PURPLE: DPURPLE, WHITE: LGREY, YELLOW: GREY, BLUE: GREY, LGREY: GREY}
+DULL = {GREEN: GREY, RED: DRED, PURPLE: DPURPLE, WHITE: LGREY, YELLOW: GREY, BLUE: GREY, LGREY: GREY}
 FRAMES = (YELLOW, GREEN, PURPLE, DPURPLE)
 
 
@@ -305,6 +306,15 @@ CLOSE_ALL = [
     [DRED, RED, RED, X, RED, RED],
     [DRED, RED, X, RED, X, RED],
     [N, X, RED, RED, RED, X],
+]
+# 賢者の石の代わり: squash merge（3 本の枝が 1 本にまとまる印）。6×6
+SQUASH = [
+    [PURPLE, N, PURPLE, N, PURPLE, N],
+    [PURPLE, N, PURPLE, N, PURPLE, N],
+    [N, PURPLE, PURPLE, PURPLE, N, N],
+    [N, N, PURPLE, N, N, N],
+    [N, WHITE, WHITE, WHITE, N, N],
+    [N, WHITE, WHITE, WHITE, N, N],
 ]
 
 # 合体のエフェクト（スプライト 16×16 を 2 コマ）: 2 本の線が 1 本に合わさる印（紫）
@@ -353,7 +363,7 @@ def rgb8(i):
 
 def preview(path, scale=8):
     from PIL import Image
-    w = sum(DIAM) + len(DIAM) + 1 + 14
+    w = sum(DIAM) + len(DIAM) + 1 + 21
     h = 21 * 4 + 1
     im = Image.new('RGB', (w * scale, h * scale), rgb8(0))
     px = im.load()
@@ -373,6 +383,7 @@ def preview(path, scale=8):
         x0 += DIAM[s] + 1
     blit(REVERT, x0, 1)
     blit(CLOSE_ALL, x0 + 7, 1)
+    blit(SQUASH, x0 + 14, 1)
     im.save(path)
 
 

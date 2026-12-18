@@ -8,6 +8,7 @@
 u32 g_score, g_last_score;
 u32 g_rank[5];
 u8 g_rank_new;
+u8 g_best; /* 今回のゲームでいちばん大きく育てた石の段階（1〜12。結果の画面に出す） */
 static u16 rnd_s = 0xACE1;
 
 void rnd_seed(u16 s)
@@ -48,6 +49,11 @@ void main(void)
     snd_init();
     vdp_split_on();
     g_snd_on = 1;
+    {   /* ランキングの初期値: 5 位 1000 点から 1000 点ずつ、1 位 5000 点（作者の指定 2026-12-18） */
+        u8 i;
+        for (i = 0; i < 5; i++)
+            g_rank[i] = (u32)(5 - i) * 1000;
+    }
     for (;;) {
         seg2(SEG_TITLE);
         MOD_MAIN();

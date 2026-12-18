@@ -26,27 +26,6 @@ static void stone_at(u8 s, u8 x, u8 y)
     bb_stone(stone_gfx[(s - 1) * 8 + (x & 1)], POS(x, y));
 }
 
-/* 2 倍の大きさのブロック文字 */
-static void big_text(u8 x, u8 y, const char *s, u8 c1, u8 c2)
-{
-    u8 i, j, bits;
-    while (*s) {
-        const u8 *f = bfont + ((u8)*s++ - 0x20) * 5;
-        for (j = 0; j < 5; j++) {
-            bits = f[j];
-            for (i = 0; i < 3; i++) {
-                if (bits & (4 >> i)) {
-                    g_pen = c2; /* 影 */
-                    bb_rect(x + i * 2 + 1, y + j * 2 + 1, 2, 2);
-                    g_pen = c1;
-                    bb_rect(x + i * 2, y + j * 2, 2, 2);
-                }
-            }
-        }
-        x += 8;
-    }
-}
-
 static void band_clear(void)
 {
     band_text(0, 0, "                                ");
@@ -81,9 +60,7 @@ static void title_pic(void)
 {
     g_pen = 0;
     bb_rect(0, 0, 64, 48);
-    g_pen = 2;
-    bb_text(9, 6, "SILVER STONE");
-    big_text(17, 13, "DROP", 2, 3);
+    /* ロゴは絵の帯（ライン 16〜99、SCREEN 12。tools/gen_pic.py）にある。ここ（SCREEN 3）は石の列だけ */
     stones_row(3, 41, 8); /* 床をライン 168〜171 に。その下（172〜）は著作権表示の帯 */
     {
         u8 *d = pic;
@@ -95,13 +72,13 @@ static void title_pic(void)
 }
 
 /* 帯の文字。タイトルでは画面を 3 つの SCREEN 1 の帯に分ける（g_split_sel = 1、sys.s の sp_title）:
-   行 0 ハイスコア、行 13（DROP の下）PUSH SPACE KEY、行 22（いちばん下）著作権表示。0x1F は ©（tools/gen_gfx.py） */
+   行 0 ハイスコア、行 13（DROP の下）PUSH SPACE KEY、行 22（いちばん下）著作権表示。0x7F は ©（tools/gen_gfx.py） */
 static void title_band(void)
 {
     band_clear();
     band_text(8, 0, "HI-SCORE");
     band_num(17, 0, g_rank[0], 6);
-    band_text(6, 22, "\x1f 2026 SUZUKI-BLACK");
+    band_text(6, 22, "\x7f 2026 SUZUKI-BLACK");
     g_split_sel = 1;
 }
 
@@ -115,7 +92,7 @@ static const u8 cf_y[CF_N] = {11, 23, 35};
 /* サウンドテスト（docs/決定記録.md 2026-12-09）。左右で選び、スペースで鳴らす。
    0 = 曲（頭から鳴らし直す）、1〜17 = 効果音（SFX_ の番号の順）、18〜21 = PCM（pcm_play の番号 0〜3）。
    効果音と PCM は、いまのテーマの音が鳴る */
-#define ST_SE 1
+#define ST_SE NBGM /* 0〜NBGM−1 は曲 */
 #define ST_PCM (ST_SE + SFX_WARN + 1)
 #define ST_N (ST_PCM + 4)
 static const char *const se_name[SFX_WARN + 1] = {
@@ -124,14 +101,15 @@ static const char *const se_name[SFX_WARN + 1] = {
 static const char *const pcm_name[NTHEME][4] = {
     {"HAMMER", "BURNER", "ANVIL", "VOICE"},
     {"NOTIFY", "RELEASE", "MERGED", "VOICE"}}; /* MERGE MODE の PCM（指示書 13 章） */
+static const char *const bgm_name[NBGM] = BGM_NAMES;
 static char st_buf[16];
 
 static const char *st_text(u8 k)
 {
     const char *a, *b;
     char *d = st_buf;
-    if (k == 0)
-        return "MUSIC";
+    if (k < ST_SE)
+        return bgm_name[k];
     if (k < ST_PCM) {
         a = "SE ";
         b = se_name[k - ST_SE];
@@ -192,8 +170,8 @@ static void config_main(void)
                 redraw = 1;
             }
             if (e & IN_A) {
-                if (snd == 0)
-                    bgm_play(1);
+                if (snd < ST_SE)
+                    bgm_play(snd);
                 else if (snd < ST_PCM)
                     sfx_play(snd - ST_SE);
                 else
@@ -240,7 +218,7 @@ static void title_main(void)
         wait_frame();
         if (t == 3 && !voiced) { /* 画面が出そろってから声、続けて BGM（PCM のあいだは BGM も止まるので先に鳴らす） */
             pcm_play(PCM_VOICE);
-            bgm_play(1);
+            bgm_play(BGM_TITLE);
             voiced = 1;
         }
         bb_copy(pic);
@@ -260,6 +238,7 @@ static void title_main(void)
                 kn = 0;
                 g_split_sel = 0;
                 config_main();
+                bgm_play(BGM_TITLE); /* 音のテストで別の曲にしていても戻す */
                 title_pic();
                 title_band();
                 prev = 0xFF;
@@ -272,7 +251,7 @@ static void title_main(void)
         in_prev = in;
     }
     rnd_seed(g_tick ^ timer_now());
-    bgm_play(0);
+    bgm_play(BGM_OFF);
     g_split_sel = 0;
     band_clear();
 }
@@ -286,13 +265,20 @@ static void result_main(void)
     band_clear();
     band_text(1, 0, "YOUR SCORE");
     band_num(12, 0, g_last_score, 6);
+    bgm_play(BGM_RANK);
     in_prev = 0xFF;
+    if (g_rank_new == 0xFF) { /* 5 位に入らなかった: 5 位まであと何点か（帯の 2 行目） */
+        band_text(1, 1, "TO 5TH");
+        band_num(12, 1, g_rank[4] + 1 - g_last_score, 6);
+        band_text(19, 1, "MORE");
+    }
     for (t = 0; t < 600; t++) {
+        u8 out = g_rank_new == 0xFF, y0 = out ? 11 : 14, dy = out ? 6 : 7;
         wait_frame();
         g_pen = 0;
         bb_rect(0, 0, 64, 48);
         g_pen = 2;
-        bb_text(30, 6, "RANKING");
+        bb_text(30, out ? 4 : 6, "RANKING");
         for (i = 0; i < 5; i++) {
             u32 v = g_rank[i];
             u8 k;
@@ -304,14 +290,31 @@ static void result_main(void)
             if (i == g_rank_new && (t & 16))
                 continue;
             g_pen = i == g_rank_new ? 14 : (i == 0 ? 11 : 3);
-            bb_text(26, 14 + i * 7, ord[i]);
-            bb_text(40, 14 + i * 7, num);
+            bb_text(26, y0 + i * dy, ord[i]);
+            bb_text(40, y0 + i * dy, num);
         }
-        stone_at(12, 2, 22);
+        if (out) {
+            /* 自分の点を表の下に、左にはいちばん大きく育てた石（作者の指定 2026-12-18） */
+            u32 v = g_last_score;
+            u8 k, b = g_best ? g_best : 1, d = stone_diam[b - 1];
+            for (k = 6; k; k--) {
+                num[k - 1] = (char)('0' + v % 10);
+                v /= 10;
+            }
+            g_pen = 14;
+            bb_text(26, 42, "YOU");
+            bb_text(40, 42, num);
+            stone_at(b, 12 - (d >> 1), 41 - d);
+            g_pen = 3;
+            bb_text(4, 43, "BEST");
+        } else {
+            stone_at(12, 2, 22);
+        }
         present(t < 2 ? 2 : 1);
         if (t > 30 && pressed())
             break;
     }
+    bgm_play(BGM_OFF);
     band_clear();
 }
 

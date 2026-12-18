@@ -22,6 +22,8 @@
 #define TARN_F 20   /* 止まっているあいだ、20 フレームごとにいぶしが 1% 進む（60% までおよそ 20 秒。docs/決定記録.md 2026-12-05） */
 #define HAMMER 13   /* NEXT・手持ちの金槌（段階と重ならない値。st[] には入れない。docs/決定記録.md 2026-12-05、12-06） */
 #define CRUCIBLE 14 /* NEXT・手持ちのるつぼ（docs/決定記録.md 2026-12-06）。HAMMER 以上は道具 */
+#define PHILO 15    /* NEXT・手持ちの賢者の石（docs/決定記録.md 2026-12-18） */
+#define PHILO_N 18  /* 賢者の石が来るのは、箱の石がこの数以上のとき（混んでいるときの逆転の道具） */
 #define HM_R (3 * 256) /* 金槌の半分の幅（6 ブロック） */
 #define COOL_N 30   /* 落としてから次の石が出るまで */
 #define NEXT_X 54   /* NEXT の石の中心 */
@@ -33,6 +35,7 @@
 extern const u8 *const stone_gfx[12 * 8]; /* [段階][いぶし 4][位置の偶奇]（常駐部） */
 extern const u8 *const hammer_gfx[2];
 extern const u8 *const crucible_gfx[2];
+extern const u8 *const philo_gfx[2];
 extern const u8 spr_pats[32]; /* デッドラインの警告。合体のエフェクト 2 コマはテーマの塊（theme_spk） */
 void field_clear(void); /* fast.s */
 
@@ -78,7 +81,7 @@ static u8 in_now, in_prev, in_edge, auto_tx, max_st;
 static u8 tarn_cnt;              /* いぶしを進めるフレームの数え */
 extern u8 g_tarn_go, g_dead;     /* phys.s: いぶしを進めるステップか（game.c が書く）/ デッドラインを越えた石があるか（phys_post が書く） */
 static u8 since_hm;              /* 前の道具からの石の数 */
-u8 g_hm_on, g_hm_hits, g_cr_hits; /* 落ちている道具（tools/test.tcl も読む）、金槌が叩いた回数、るつぼが溶かした回数 */
+u8 g_hm_on, g_hm_hits, g_cr_hits, g_ph_hits; /* 落ちている道具（tools/test.tcl も読む）、金槌・るつぼ・賢者の石を使った回数 */
 u8 g_hm_kind;                    /* 落ちている道具: HAMMER か CRUCIBLE（試験の撮影も読む） */
 static s16 hm_x, hm_y, hm_vy;
 
@@ -145,18 +148,27 @@ static void draw_stone(u8 s, s16 x, s16 y, u8 v, s8 dx)
     bb_stone(stone_gfx[(s - 1) * 8 + v * 2 + (bx & 1)], POS(bx, by));
 }
 
-/* 道具（金槌・るつぼ）を描く（中心 x・y、8.8） */
+static u8 tool_target(s16 x, s16 y0, s16 *ty);
+
+static const u8 *const *tool_gfx(u8 kind)
+{
+    return kind == CRUCIBLE ? crucible_gfx : kind == PHILO ? philo_gfx : hammer_gfx;
+}
+
+/* 道具（金槌・るつぼ・賢者の石）を描く（中心 x・y、8.8） */
 static void draw_tool(u8 kind, s16 x, s16 y)
 {
     s16 bx = (x - HM_R + 128) >> 8;
     s16 by = (y - HM_R + 128) >> 8;
+    /* 絵は箱の内側に収める（毎フレーム描き直すのは箱の内側だけで、壁や外に描くと跡が残る。2026-12-18）。
+       先端は壁ぎわの列まで行けるので、壁ぎわでは先端が絵の真ん中から少しずれる */
     if (bx < BOX_L)
         bx = BOX_L;
     if (bx > BOX_R - 6)
         bx = BOX_R - 6;
     if (by < 0)
         by = 0;
-    bb_stone((kind == CRUCIBLE ? crucible_gfx : hammer_gfx)[bx & 1], POS(bx, by));
+    bb_stone(tool_gfx(kind)[bx & 1], POS(bx, by));
 }
 
 /* いぶしの度合い → 見た目の段階（得点の倍率の段階とそろえる） */
@@ -169,6 +181,77 @@ static const u8 ring_pos[NSTAGE * 2] = { /* 進化表の印の位置（中心 (5
     53, 25, 57, 26, 60, 29, 61, 34, 60, 39, 57, 42, 53, 43, 49, 42, 46, 39, 45, 34, 46, 29, 49, 26,
 };
 
+/* ------------------------------------------------------------------ 背景の格子（docs/決定記録.md 2026-12-17）
+   画面全体に、ベルベットのキルティングのような菱形の格子を敷く。ブロック (x, y) は (x + y) か (x − y) が 8 の倍数のとき
+   インク（テーマの theme_par[4]。石の絵には使わない色）。縦横 8 ブロックで繰り返すので、8 行の帯はどれも同じ絵になる。
+   - 箱の中: 毎フレーム field_clear（fast.s）が bg_tmpl（文字の列 1〜20 × 8 行）を写す
+   - 箱の外・パネル: 描いたあと、地の色（0）のブロックにだけ lattice() で格子を入れる（毎フレームは描き直さない）
+   - 上の帯（SCREEN 1）: 格子の文字 0x80〜0x87 を空白の代わりに置く（gband） */
+#define BG_CHR 0x80
+u8 bg_tmpl[160];
+
+static u8 bg_ink(u8 x, u8 y)
+{
+    return !((x + y) & 7) || !((x - y) & 7);
+}
+
+/* 裏画面のブロック x0〜x1−1、y0〜y1−1 のうち、地の色のところに格子を入れる */
+static void lattice(u8 x0, u8 y0, u8 x1, u8 y1)
+{
+    u8 x, y, ink = theme_par[4];
+    for (y = y0; y < y1; y++) {
+        u8 *row = backbuf + (u16)(y >> 3) * 256 + (y & 7);
+        for (x = x0; x < x1; x++) {
+            u8 *p;
+            if (!bg_ink(x, y))
+                continue;
+            p = row + (x >> 1) * 8;
+            if (x & 1) {
+                if (!(*p & 0x0F))
+                    *p |= ink;
+            } else if (!(*p & 0xF0)) {
+                *p |= ink << 4;
+            }
+        }
+    }
+}
+
+/* 箱の中の格子の型（field_clear が写す）と、上の帯の格子の文字・色を作る */
+static void bg_init(void)
+{
+    u8 pat[8 * 8]; /* 変数の場所（0xD000〜0xE3FF）を食わないよう、スタックに置く */
+    u8 c, r, x, ink = theme_par[4];
+    for (c = 0; c < 20; c++)
+        for (r = 0; r < 8; r++) {
+            x = c * 2 + 2;
+            bg_tmpl[c * 8 + r] = (bg_ink(x, r) ? ink << 4 : 0) | (bg_ink(x + 1, r) ? ink : 0);
+        }
+    /* 文字 (列 c、行 cy) はブロック (2c〜2c+1, 2cy〜2cy+1)。横は 4 文字で繰り返す。上の帯は文字の行 0〜1 */
+    for (c = 0; c < 8; c++)
+        for (r = 0; r < 8; r++) {
+            u8 bx = (c & 3) * 2, by = (c >> 2) * 2 + (r >> 2);
+            pat[c * 8 + r] = (bg_ink(bx, by) ? 0xF0 : 0) | (bg_ink(bx + 1, by) ? 0x0F : 0);
+        }
+    g_len = sizeof(pat);
+    vram_write(VR_FONT + BG_CHR * 8, pat);
+    pat[0] = ink << 4; /* 色の表: 文字 0x80〜0x87 は前景がインク、背景が 0 */
+    g_len = 1;
+    vram_write(VR_CT1 + (BG_CHR >> 3), pat);
+}
+
+/* 上の帯に文字を書く。空白のところは格子の文字にする */
+static void gband(u8 x, u8 y, const char *s)
+{
+    char buf[33];
+    u8 n = 0;
+    while (s[n]) {
+        buf[n] = s[n] == ' ' ? (char)(BG_CHR + y * 4 + ((x + n) & 3)) : s[n];
+        n++;
+    }
+    buf[n] = 0;
+    band_text(x, y, buf);
+}
+
 /* パネル（NEXT と進化表）。変わったときだけ描き直し、次の 2 フレームは全体の差分を送る */
 static void panel_draw(void)
 {
@@ -178,7 +261,7 @@ static void panel_draw(void)
     g_pen = 14;
     bb_text(47, 7, "NEXT");
     if (next_st >= HAMMER) {
-        bb_stone((next_st == CRUCIBLE ? crucible_gfx : hammer_gfx)[(NEXT_X - 3) & 1], POS(NEXT_X - 3, NEXT_Y - 3));
+        bb_stone(tool_gfx(next_st)[(NEXT_X - 3) & 1], POS(NEXT_X - 3, NEXT_Y - 3));
     } else if (next_st) {
         u8 h = stone_diam[next_st - 1] >> 1; /* 半径。d / 2 と書くと SDCC が warning 110 を出す */
         u8 bx = NEXT_X - h, by = NEXT_Y - h;
@@ -190,6 +273,7 @@ static void panel_draw(void)
         else
             bb_plot(POS(ring_pos[i * 2], ring_pos[i * 2 + 1]), 3); /* まだ作っていない段階は点だけ */
     }
+    lattice(45, 6, 63, 47);
     if (full_cnt < 2)
         panel_cnt = 2;
 }
@@ -206,6 +290,8 @@ static void field_init(void)
     bb_rect(44, 47, 20, 1);
     bb_rect(44, 5, 1, 43);
     bb_rect(63, 5, 1, 43);
+    lattice(0, 0, BOX_L, 48);
+    lattice(BOX_R, 0, 64, 48);
     full_cnt = 2;
     panel_draw();
     field_clear();
@@ -215,12 +301,32 @@ static void draw(void)
 {
     u8 i;
     field_clear();
-    if (hold_st) { /* 落とす位置の目安（点線） */
+    if (hold_st && hold_st < HAMMER) { /* 落とす位置の目安（点線） */
         u8 x = (u8)(hold_x >> 8);
         for (i = DEAD_Y + 1; i < FLOOR_Y; i += 3)
             bb_plot(POS(x, i), 3);
     }
     draw_stones(); /* fast.s。置き方は draw_stone() と同じ */
+    if (hold_st >= HAMMER) { /* 道具: 当たる石まで点線を石の上に描き、当たる所に × */
+        u8 x = (u8)(hold_x >> 8), y;
+        s16 ty;
+        tool_target(hold_x, DEAD_Y * 256, &ty);
+        y = (u8)(ty >> 3);
+        for (i = DEAD_Y + 1; i + 1 < y; i += 2)
+            bb_plot(POS(x, i), 14);
+        if (y < FLOOR_Y) { /* × は箱の内側だけに打つ（壁に打つと跡が残る） */
+            u8 l = x > BOX_L, r = x + 1 < BOX_R, d = y + 1 < FLOOR_Y;
+            if (l)
+                bb_plot(POS(x - 1, y - 1), 15);
+            if (r)
+                bb_plot(POS(x + 1, y - 1), 15);
+            bb_plot(POS(x, y), 15);
+            if (l && d)
+                bb_plot(POS(x - 1, y + 1), 15);
+            if (r && d)
+                bb_plot(POS(x + 1, y + 1), 15);
+        }
+    }
     if (hold_st >= HAMMER)
         draw_tool(hold_st, hold_x, DEAD_Y * 256 - HM_R);
     else if (hold_st)
@@ -419,6 +525,8 @@ static void add_score(u16 v)
 /* 合体の演出（指示書 6.5・9章）: ヒットストップ → 音 → 得点とキラキラ */
 static void fx_merge(u8 ns, s16 x, s16 y, u16 pts, u8 bonus)
 {
+    if (ns > g_best)
+        g_best = ns;
     if (ns > max_st) {
         max_st = ns;
         panel_draw();
@@ -545,11 +653,16 @@ static void check(void)
 }
 
 /* ------------------------------------------------------------------ 金槌 */
-/* 次に来るもの。石が 10 個以上あり、前の道具から 10 個以上たっていたら、1/8 で金槌、1/32 でるつぼ */
+/* 次に来るもの。石が 10 個以上あり、前の道具から 10 個以上たっていたら、1/8 で金槌、1/32 でるつぼ。
+   石が PHILO_N 個以上なら、さらに 1/64 で賢者の石 */
 static u8 pick_next(void)
 {
     if (g_nstones >= 10 && since_hm >= 10) {
         u8 r = rnd8();
+        if ((r & 63) == 2 && g_nstones >= PHILO_N) {
+            since_hm = 0;
+            return PHILO;
+        }
         if (!(r & 7)) {
             since_hm = 0;
             return HAMMER;
@@ -609,53 +722,139 @@ static void crucible_hit(u8 i)
     fx_sparkle(x, y, 3, 20);
 }
 
-/* 落ちている道具を nf フレーム分進め、下の 3 ブロックが石に触れたら、金槌は叩き、るつぼは溶かす */
+/* 賢者の石が石に触れた: その石と同じ段階の石を箱の中から全部集め、上の段階の石 1 個にまとめる
+   （docs/決定記録.md 2026-12-18）。集めた石が 4 個以上なら 2 段階上。まとめた石はいぶしの無い新品。
+   ドラゴンに触れたら、ドラゴンを全部ボーナスとして消す（ドラゴンどうしの合体と同じ点）。
+   点は集めた石 1 つずつの点（いぶしの倍率つき）と、できた石の点の和 */
+static void philo_hit(u8 i)
+{
+    u8 s = st[i], j, n = 0, ns;
+    u16 pts = 0;
+    s16 x = sx[i], y = sy[i];
+    g_hm_on = 0;
+    g_ph_hits++;
+    for (j = 0; j < NMAX; j++) {
+        if (st[j] != s || j == i)
+            continue;
+        pts += tarn_pts(stone_score[s - 1], tarn[j]);
+        st[j] = 0;
+        n++;
+        wake_area(sx[j], sy[j], r88[s] + 2 * 256, 0); /* 支えを失った石を起こす */
+    }
+    pts += tarn_pts(stone_score[s - 1], tarn[i]);
+    if (s == NSTAGE) {
+        st[i] = 0;
+        pts += stone_score[NSTAGE - 1] * 2 * (n + 1);
+        add_score(pts);
+        fx_merge(NSTAGE, x, y, pts, 1);
+        wake_area(x, y, 12 * 256, 2);
+        return;
+    }
+    ns = s + (n >= 3 ? 2 : 1);
+    if (ns > NSTAGE)
+        ns = NSTAGE;
+    st[i] = ns;
+    flg[i] = F_MERGED;
+    mcool[i] = MERGE_COOL;
+    rest[i] = 0;
+    tarn[i] = 0;
+    shk[i] = 0;
+    pts += stone_score[ns - 1];
+    add_score(pts);
+    if (ns > g_best)
+        g_best = ns;
+    if (ns > max_st) {
+        max_st = ns;
+        panel_draw();
+    }
+    hitstop = 12;
+    pcm_req = PCM_ANVIL;
+    sfx_play(SFX_BONUS);
+    fx_popup(x, y, pts, 1);
+    fx_sparkle(x, y, 3, 30);
+    wake_area(x, y, r88[ns] + 4 * 256, 2);
+}
+
+/* v 以下でいちばん大きい整数の平方根（v は 6400 まで） */
+static u8 isqrt16(u16 v)
+{
+    u8 r = 0, b = 0x40;
+    while (b) {
+        u8 t = r | b;
+        if ((u16)t * t <= v)
+            r = t;
+        b >>= 1;
+    }
+    return r;
+}
+
+/* 道具の先端（1 点）が、縦の線 x（8.8）を y0（8.8）から下へ進んだとき最初に当たる石。
+   当たる高さ（1/8 ブロック）を *ty に入れる。無ければ 0xFF（docs/決定記録.md 2026-12-18: 先端だけで当てる） */
+static u8 tool_target(s16 x, s16 y0, s16 *ty)
+{
+    u8 i, best = 0xFF;
+    s16 by = FLOOR_Y * 8, y8 = y0 >> 5;
+    for (i = 0; i < NMAX; i++) {
+        s16 dx, top, bot;
+        u8 r, h;
+        if (!st[i])
+            continue;
+        r = r8[st[i]];
+        dx = (sx[i] - x) >> 5;
+        if (dx < 0)
+            dx = -dx;
+        if (dx >= r)
+            continue;
+        h = isqrt16((u16)r * r - (u16)dx * (u16)dx);
+        top = (sy[i] >> 5) - h;
+        bot = (sy[i] >> 5) + h;
+        if (bot <= y8) /* 先端より上だけにある石 */
+            continue;
+        if (top < y8)
+            top = y8; /* 先端がもう石の中にある */
+        if (top < by) {
+            by = top;
+            best = i;
+        }
+    }
+    *ty = by;
+    return best;
+}
+
+/* 落ちている道具を nf フレーム分進め、先端が石に届いたら、金槌は叩き、るつぼは溶かし、賢者の石はまとめる。
+   当たりは頭の下の真ん中の 1 点だけ（隣の大きい石のふちに当たらないように。作者の指摘 2026-12-18） */
 static void hammer_step(u8 nf)
 {
-    s16 hx, hy;
+    s16 ty, y0;
     u8 i;
     if (!g_hm_on)
         return;
+    y0 = hm_y + HM_R; /* 進む前の先端 */
     while (nf--) {
         hm_vy += GRAV;
         if (hm_vy > VMAX)
             hm_vy = VMAX;
         hm_y += hm_vy;
     }
-    if (hm_y + HM_R >= FLOOR_Y * 256) { /* 床まで落ちた: 何もせず消える */
-        g_hm_on = 0;
+    i = tool_target(hm_x, y0, &ty);
+    if (i != 0xFF && ((hm_y + HM_R) >> 5) >= ty) { /* 途中の石を飛び越さないよう、進んだ区間でまとめて調べる */
+        hm_y = (ty << 5) - HM_R;
+        if (g_hm_kind == CRUCIBLE)
+            crucible_hit(i);
+        else if (g_hm_kind == PHILO)
+            philo_hit(i);
+        else
+            hammer_hit(i);
         return;
     }
-    hx = hm_x;
-    hy = hm_y + HM_R / 2; /* 頭の中心 */
-    for (i = 0; i < NMAX; i++) {
-        s16 dx, dy;
-        u16 lim;
-        if (!st[i])
-            continue;
-        lim = r8[st[i]] + 12; /* 1/8 ブロック。頭の半径 1.5 ブロック */
-        dx = (sx[i] - hx) >> 5;
-        dy = (sy[i] - hy) >> 5;
-        if (dx < 0)
-            dx = -dx;
-        if (dy < 0)
-            dy = -dy;
-        if ((u16)dx >= lim || (u16)dy >= lim)
-            continue;
-        if ((u16)dx * (u16)dx + (u16)dy * (u16)dy < lim * lim) {
-            if (g_hm_kind == CRUCIBLE)
-                crucible_hit(i);
-            else
-                hammer_hit(i);
-            return;
-        }
-    }
+    if (hm_y + HM_R >= FLOOR_Y * 256) /* 床まで落ちた: 何もせず消える */
+        g_hm_on = 0;
 }
 
 /* ------------------------------------------------------------------ 操作 */
 static void clamp_hold(void)
 {
-    s16 r = hold_st >= HAMMER ? HM_R : r88[hold_st];
+    s16 r = hold_st >= HAMMER ? 128 : r88[hold_st]; /* 道具は先端（1 点）が壁ぎわの列まで行ける（作者の頼み 2026-12-18） */
     if (hold_x < BOX_L * 256 + r)
         hold_x = BOX_L * 256 + r;
     if (hold_x > BOX_R * 256 - r)
@@ -681,6 +880,8 @@ static void drop(void)
             break;
     if (i == NMAX)
         return; /* 64 個で満杯（指示書 6.6） */
+    if (hold_st > g_best)
+        g_best = hold_st;
     st[i] = hold_st;
     sx[i] = qx[i] = hold_x;
     sy[i] = qy[i] = DEAD_Y * 256 - r88[hold_st];
@@ -779,7 +980,8 @@ static void band_score(void)
 
 static void band_init(void)
 {
-    band_text(0, 0, " SCORE 000000        HI 000000  ");
+    gband(0, 0, " SCORE 000000        HI 000000  ");
+    gband(0, 1, "                                ");
     band_num(24, 0, g_rank[0], 6);
 }
 
@@ -795,6 +997,7 @@ static void game_init(void)
     pcm_req = 0xFF;
     g_score = 0;
     max_st = 5;
+    g_best = 0;
     hold_st = rnd_stone();
     next_st = rnd_stone();
     hold_x = (BOX_L + BOX_R) * 128;
@@ -803,13 +1006,14 @@ static void game_init(void)
     pop_t[0] = pop_t[1] = 0;
     spk_t[0] = spk_t[1] = spk_t[2] = 0;
     auto_tx = 20;
-    g_hm_on = g_hm_hits = g_cr_hits = 0;
+    g_hm_on = g_hm_hits = g_cr_hits = g_ph_hits = 0;
     since_hm = 0;
     tarn_cnt = g_tarn_go = 0;
     g_frames = g_steps = 0;
     for (i = 0; i < 3; i++)
         spr_pattern(i, i < 2 ? theme_spk + i * 32 : spr_pats);
     panel_cnt = 0;
+    bg_init();
     field_init();
     band_init();
     band_score();
@@ -827,8 +1031,7 @@ static u8 slen(const u8 *p)
 static void game_over_show(void)
 {
     u8 i, t;
-    bgm_play(0);
-    sfx_play(SFX_OVER);
+    bgm_play(BGM_OVER); /* くり返さない短い曲 */
     for (i = 0; i < NMAX; i++) /* 全部の石が黒ずむ */
         if (st[i])
             tarn[i] = 100;
@@ -840,14 +1043,14 @@ static void game_over_show(void)
         draw();
         g_pen = 0;
         if (theme_over[10]) { /* テーマ: ゲームオーバーの文字が 2 行（MERGE MODE の TOO MANY / OPEN PRS） */
-            bb_rect(4, 20, 36, 15);
+            bb_rect(3, 20, 39, 15); /* 箱の内側（2〜41）いっぱい。9 文字は 35 ブロック */
             g_pen = 15;
-            bb_text(6 + (9 - slen(theme_over)) * 2, 22, (const char *)theme_over);
-            bb_text(6 + (9 - slen(theme_over + 10)) * 2, 28, (const char *)theme_over + 10);
+            bb_text(5 + (9 - slen(theme_over)) * 2, 22, (const char *)theme_over);
+            bb_text(5 + (9 - slen(theme_over + 10)) * 2, 28, (const char *)theme_over + 10);
         } else {
-            bb_rect(4, 23, 36, 9);
+            bb_rect(3, 23, 39, 9);
             g_pen = 15;
-            bb_text(6 + (9 - slen(theme_over)) * 2, 25, (const char *)theme_over);
+            bb_text(5 + (9 - slen(theme_over)) * 2, 25, (const char *)theme_over);
         }
         present(0);
         spr_update();
@@ -860,11 +1063,80 @@ static void game_over_show(void)
     }
 }
 
+/* 曲名の i 行目（空白の前か後ろ）を、箱の真ん中に描く */
+static void song_line(u8 y, const char *s, u8 i)
+{
+    char buf[11];
+    u8 n = 0;
+    if (i) {
+        while (*s && *s != ' ')
+            s++;
+        if (*s)
+            s++;
+    }
+    while (s[n] && s[n] != ' ' && n < 10) {
+        buf[n] = s[n];
+        n++;
+    }
+    buf[n] = 0;
+    bb_text(5 + (9 - n) * 2, y, buf);
+}
+
+/* 曲を選ぶ（左右で替えるとその曲が鳴る。スペースで決めて始める。docs/決定記録.md 2026-12-18） */
+static void song_select(void)
+{
+    static const char *const names[NBGM] = BGM_NAMES;
+    char num[8]; /* モジュールの初期値つきの変数は使えないので、その場で作る */
+    u8 s = g_song, e;
+    if (s >= NBGM_GAME)
+        s = 0;
+    bgm_play(BGM_GAME + s);
+    in_prev = 0xFF;
+    for (;;) {
+        wait_frame();
+        in_now = input_read();
+        e = in_now & ~in_prev;
+        in_prev = in_now;
+        if (e & (IN_LEFT | IN_RIGHT)) {
+            s = (e & IN_LEFT) ? (s ? s - 1 : NBGM_GAME - 1) : (s + 1 == NBGM_GAME ? 0 : s + 1);
+            bgm_play(BGM_GAME + s);
+        }
+        if (e & IN_A)
+            break;
+        draw();
+        g_pen = 0;
+        bb_rect(3, 12, 39, 32);
+        g_pen = 3;
+        bb_text(13, 14, "MUSIC");
+        num[0] = '<';
+        num[1] = num[5] = ' ';
+        num[2] = '1' + s;
+        num[3] = '/';
+        num[4] = '0' + NBGM_GAME;
+        num[6] = '>';
+        num[7] = 0;
+        g_pen = 14;
+        bb_text(9, 21, num);
+        g_pen = 4;
+        song_line(30, names[BGM_GAME + s], 0);
+        song_line(36, names[BGM_GAME + s], 1);
+        present(full_cnt ? 2 : (panel_cnt ? 1 : 0));
+        if (full_cnt)
+            full_cnt--;
+        else if (panel_cnt)
+            panel_cnt--;
+        spr_update();
+    }
+    g_song = s;
+    in_prev = in_now;
+    full_cnt = 2; /* 箱を消す */
+}
+
 void game_main(void)
 {
     u8 n;
     game_init();
-    bgm_play(1);
+    song_select();
     sfx_play(SFX_START);
     wait_frame();
     for (;;) {
@@ -882,7 +1154,7 @@ void game_main(void)
                 snd_silence();
                 band_text(14, 0, "PAUSE");
             } else {
-                band_text(14, 0, "     ");
+                gband(14, 0, "     ");
                 g_snd_on = 1;
             }
             sfx_play(SFX_PAUSE);
@@ -891,7 +1163,7 @@ void game_main(void)
             if (in_edge & IN_ESC) {
                 paused = 0;
                 g_snd_on = 1;
-                band_text(14, 0, "     ");
+                gband(14, 0, "     ");
                 over = 1;
             }
             in_edge = 0;

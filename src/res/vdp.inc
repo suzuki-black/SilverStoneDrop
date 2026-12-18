@@ -22,6 +22,12 @@ R2_MC		= 4
 R4_TXT		= 4
 SPLIT_LINE	= 15		; R#19: この行の終わりで SCREEN 3 に切り替える
 
+; タイトルの絵の帯（SCREEN 12 = G7 ＋ YJK。docs/決定記録.md 2026-12-18）
+R0_PIC		= 0x1E		; G7 ＋ 走査線割込み
+R2_PIC		= 0x3F		; 表示するページ = 1
+R25_YJK		= 0x08		; R#25: YJK
+VR_BLANK	= 0xFC00	; 切り替えの途中（SCREEN 1 で R#2 = R2_PIC）に見える名前の表。全部空白（scr_init）
+
 BB_HI		= 0xC1		; 裏画面（1536 バイト）は 0xC100〜0xC6FF。256 境界にそろえる
 SHADOW_A	= 0xE400	; 影（パターンジェネレータ A に送った内容）0xE400〜0xE9FF
 SHADOW_B	= 0xEA00	; 影（B）0xEA00〜0xEFFF

@@ -14,7 +14,7 @@ PALETTE = [
     (6, 6, 6),  # 2 シルバー（明）
     (3, 3, 4),  # 3 シルバー（いぶし）
     (7, 7, 7),  # 4 白（ジルコニア）
-    (5, 7, 7),  # 5 薄い水色（水晶）
+    (1, 1, 3),  # 5 背景の格子（インク）。前の薄い水色（水晶）は 11 にまとめた（docs/決定記録.md 2026-12-17）
     (0, 0, 0),  # 6 黒（オニキス）
     (5, 4, 1),  # 7 黄土色（タイガーアイ）
     (5, 0, 1),  # 8 深い赤（ガーネット、スカルの目）
@@ -35,7 +35,7 @@ SCORE = [1 << n for n in range(12)]
 NAMES = ['CZ', 'QUARTZ', 'ONYX', 'TIGER EYE', 'GARNET', 'AMETHYST',
          'LAPIS', 'MOONSTONE', 'TURQUOISE', 'OPAL', 'SKULL', 'DRAGON']
 # 進化表・NEXT の小さな印（本体の色, 枠の色）
-ICON = [(4, None), (5, None), (6, 2), (7, 2), (8, 3), (9, 3), (10, 3), (11, 3), (12, 2), (13, 2), (2, 8), (11, 2)]
+ICON = [(4, None), (11, None), (6, 2), (7, 2), (8, 3), (9, 3), (10, 3), (11, 3), (12, 2), (13, 2), (2, 8), (11, 2)]
 
 S, O = 2, 3  # シルバー（明・いぶし）
 
@@ -330,11 +330,14 @@ def stage12():
 STAGES = [stage1, stage2, stage3, stage4, stage5, stage6, stage7, stage8, stage9, stage10, stage11, stage12]
 
 
+BG_INK = 5  # 背景の格子の色の番号（石の絵には使わない）
+
+
 def art(stage):
-    """stage: 0〜11"""
+    """stage: 0〜11。絵の中の 5（前の薄い水色）は 11（青白）にする。5 は背景の格子に空けた"""
     g = STAGES[stage]()
     assert len(g) == DIAM[stage], stage
-    return g
+    return [[11 if c == BG_INK else c for c in row] for row in g]
 
 
 TARN_LEVELS = 4  # いぶしの見た目の段階（docs/決定記録.md 2026-12-05）
@@ -379,6 +382,16 @@ CRUCIBLE = [
     [None, 1, 15, 15, 1, None],
     [None, 1, 1, 1, 1, None],
     [None, None, 1, 1, None, None],
+]
+
+# 賢者の石（指示書には無い。docs/決定記録.md 2026-12-18）。6×6。赤く光る宝石に、白い光と金の粒
+PHILO = [
+    [None, None, 14, None, None, None],
+    [None, 8, 15, 15, 8, None],
+    [8, 15, 4, 15, 15, 8],
+    [8, 15, 15, 15, 8, 8],
+    [None, 8, 15, 8, 8, None],
+    [None, None, 8, 8, None, 14],
 ]
 
 

@@ -14,9 +14,18 @@
 リズムのトラックは、音符の代わりに 0x00〜0x1F（bit4 BD / 3 SD / 2 TOM / 1 CYM / 0 HH）＋長さ。
 
 BGM はメロディ 5ch（0〜4）＋リズム。ch5 は効果音に空けておく（指示書 8.1）。
-1 ティック = 1/60 秒。16分音符 = 7 ティック（約 128 BPM）。
+1 ティック = 1/60 秒。効果音は 16分音符 = 7 ティック（約 128 BPM）。曲のテンポは tools/songs.py の曲ごと。
+
+曲のデータは常駐部ではなく、マッパーの専用のセグメント（SEG_MUSIC〜、ページ2 の 0x8000〜）に置く
+（out.s と同じ場所に music.bin を書く。docs/決定記録.md 2026-12-18）。
+  SEG_MUSIC の頭: 曲ごとに 3 バイト（セグメントの番号の差、曲の頭の番地 2 バイト）
+  曲の頭: 自作の音色 8 バイト、PSG B で重ねるチャンネル（0xFF = 重ねない）、その音量、
+          主旋律のビブラートの深さ（0 = かけない。1024 分の n だけ周波数を揺らす）、
+          トラック 6 つの番地（メロディ 0〜4、リズム）
 """
 import sys
+
+import songs
 
 T16 = 7
 NOTE = {'c': 0, 'd': 2, 'e': 4, 'f': 5, 'g': 7, 'a': 9, 'b': 11}
@@ -72,94 +81,8 @@ def rhythm(text, loop=True):
     return out
 
 
-# ---------------------------------------------------------------- BGM「銀の工房」
-# 和音: | Am | F | C | G | Am | F | Dm E | Am | F | G | Em | Am | Dm | G | C | E7 |
-MELODY = """
-e5.4 a5.4 g5.2 e5.2 c5.4   d5.4 c5.2 a4.2 c5.8   e5.4 g5.4 c6.4 b5.2 g5.2   a5.6 g5.2 d5.8
-e5.4 a5.4 b5.2 c6.2 b5.4   a5.4 f5.4 c6.4 a5.4   f5.4 e5.4 d5.4 g#5.4       a5.12 r.4
-c6.6 a5.2 f5.4 a5.4        b5.6 g5.2 d5.4 g5.4   g5.4 e5.4 b4.4 e5.4        c6.6 b5.2 a5.8
-d6.4 c6.2 a5.2 f5.4 a5.4   g5.4 b5.4 d6.4 b5.4   c6.4 g5.4 e5.4 c5.4        b4.4 d5.4 g#5.4 b5.4
-"""
-CHORDS = [  # (根音, 3度, 5度)  ※7小節目は Dm と E を半分ずつ
-    ('a2', 'c5', 'e5'), ('f2', 'a4', 'c5'), ('c3', 'e4', 'g4'), ('g2', 'b4', 'd5'),
-    ('a2', 'c5', 'e5'), ('f2', 'a4', 'c5'), ('d3', 'f4', 'a4', 'e2', 'g#4', 'b4'), ('a2', 'c5', 'e5'),
-    ('f2', 'a4', 'c5'), ('g2', 'b4', 'd5'), ('e2', 'g4', 'b4'), ('a2', 'c5', 'e5'),
-    ('d3', 'f4', 'a4'), ('g2', 'b4', 'd5'), ('c3', 'e4', 'g4'), ('e2', 'g#4', 'd5'),
-]
+# BGM は tools/songs.py（曲ごとの音色・旋律・伴奏）。ここでは、それをバイト列にしてセグメントへ詰める。
 
-
-def up(n, k):
-    return midi(n) + k
-
-
-def name(m):
-    return 'c c# d d# e f f# g g# a a# b'.split()[m % 12] + str(m // 12 - 1)
-
-
-def bass_line():
-    s = []
-    for ch in CHORDS:
-        if len(ch) == 6:
-            r1, r2 = ch[0], ch[3]
-            s += [r1 + '.4', name(up(r1, 7)) + '.4', r2 + '.4', name(up(r2, 7)) + '.4']
-        else:
-            r = ch[0]
-            s += [r + '.4', name(up(r, 12)) + '.2', r + '.2', name(up(r, 7)) + '.4', r + '.4']
-    return ' '.join(s)
-
-
-def comp_line(voice):
-    """ピアノの裏打ち（2拍目・4拍目）"""
-    s = []
-    for ch in CHORDS:
-        if len(ch) == 6:
-            s += ['r.4', ch[1 + voice] + '.4', 'r.4', ch[4 + voice] + '.4']
-        else:
-            s += ['r.4', ch[1 + voice] + '.4', 'r.4', ch[1 + voice] + '.4']
-    return ' '.join(s)
-
-
-def arp_line():
-    s = []
-    for ch in CHORDS:
-        tones = [ch[1], ch[2]] if len(ch) == 3 else [ch[1], ch[2], ch[4], ch[5]]
-        if len(ch) == 3:
-            r = name(up(ch[0], 24))
-            seq = [r, tones[0], tones[1], tones[0]] * 2
-        else:
-            seq = [name(up(ch[0], 24)), ch[1], ch[2], ch[1], name(up(ch[3], 24)), ch[4], ch[5], ch[4]]
-        s += [n + '.2' for n in seq]
-    return ' '.join(s)
-
-
-DRUM_BAR = 'BH.2 H.2 SH.2 H.2 BH.2 BH.2 SH.2 H.2'
-DRUM_FILL = 'BH.2 H.2 SH.2 H.2 BH.2 S.1 S.1 S.2 TS.2'
-
-
-def drums():
-    bars = []
-    for i in range(16):
-        bars.append(DRUM_FILL if i in (7, 15) else DRUM_BAR)
-    bars[0] = bars[0].replace('BH.2', 'BC.2', 1)
-    bars[8] = bars[8].replace('BH.2', 'BC.2', 1)
-    return ' '.join(bars)
-
-
-# 音色（OPLL の内蔵音色）: 1 バイオリン 2 ギター 3 ピアノ 4 フルート 5 クラリネット 6 オーボエ 7 トランペット
-#   8 オルガン 9 ホルン 10 シンセ 11 ハープシコード 12 ビブラフォン 13 シンセベース 14 ウッドベース 15 エレキギター
-SONG0 = [
-    track(MELODY, inst=0x01, gate=2),          # ch0 自作の音色（主旋律。FM_CUSTOM）
-    track(comp_line(0), inst=0x36, gate=3),    # ch1 ピアノ
-    track(comp_line(1), inst=0x36, gate=3),    # ch2 ピアノ
-    track(bass_line(), inst=0xE2, gate=1),     # ch3 ウッドベース
-    track(arp_line(), inst=0xB8, gate=1),      # ch4 ハープシコード
-    rhythm(drums()),                           # リズム
-]
-
-# ---------------------------------------------------------------- 自作の音色（OPLL は 1 つだけ持てる）
-# 主旋律用（作者の頼み 2026-12-05「一番目立たせたい音はオリジナル音色」）。
-# モジュレータ ×2・キャリア ×1、両方ビブラートと持続。帰還 4 で少し角を立て、明るくのびる音にする。
-FM_CUSTOM = [0x62, 0x61, 0x18, 0x04, 0xD4, 0xF1, 0x24, 0x07]
 
 # ---------------------------------------------------------------- PSG（主旋律の重ね・ドラムのノイズ）
 # 主旋律を PSG の矩形波で少しずらして重ね、うなり（デチューン）を作る。合わなければ snd.c の PSG_DETUNE を 0 に。
@@ -178,7 +101,10 @@ def psg_table():
 # ---------------------------------------------------------------- 効果音（ch5）
 
 
-def sfx(text, inst=0x01, gate=0):
+name = songs.name
+
+
+def sfx(text, inst=0xC1, gate=0):
     return track(text, inst=inst, gate=gate, loop=False)
 
 
@@ -186,15 +112,16 @@ SFX = {
     'DROP': sfx('g4.1 c5.1', inst=0xC3),
 }
 # 合体（できた段階 2〜11）。小さいほど高い音。研磨のキラキラ（指示書 9章: 小さい合体は OPLL の短い音）
+# 効果音には自作の音色を使わない（自作の音色は曲ごとに替わるため。2026-12-18 からビブラフォンとハープシコード）
 for st in range(2, 12):
     base = 96 - st * 2
-    SFX['MERGE%d' % st] = sfx('%s.1 %s.1 %s.2' % (name(base), name(base + 7), name(base + 12)), inst=0x01)
+    SFX['MERGE%d' % st] = sfx('%s.1 %s.1 %s.2' % (name(base), name(base + 7), name(base + 12)), inst=0xC1)
 # 中くらいの合体（5〜8）: 金槌のカンカン（OPLL 版）
 SFX['HAMMER'] = sfx('c6.1 r.1 c6.1 r.1 g6.3', inst=0xC0)  # 自作の音色は主旋律に使うのでビブラフォン
 SFX['BONUS'] = sfx('c6.1 e6.1 g6.1 c7.1 e7.1 g7.1 c8.4', inst=0xC0)
 SFX['OVER'] = sfx('e5.4 c5.4 a4.4 e4.8', inst=0x63)
-SFX['PAUSE'] = sfx('c6.1 g5.1', inst=0x01)
-SFX['START'] = sfx('c5.1 e5.1 g5.1 c6.3', inst=0x01)
+SFX['PAUSE'] = sfx('c6.1 g5.1', inst=0xB1)
+SFX['START'] = sfx('c5.1 e5.1 g5.1 c6.3', inst=0xB1)
 SFX['WARN'] = sfx('a5.1 r.1', inst=0x72)
 SFX_ORDER = ['DROP'] + ['MERGE%d' % i for i in range(2, 12)] + ['HAMMER', 'BONUS', 'OVER', 'PAUSE', 'START', 'WARN']
 
@@ -228,6 +155,85 @@ def fnum_table():
     return out
 
 
+MUSIC_SEGS = 2  # src/res/mem.inc と合わせる
+HEAD = 8 + 2 + 1 + 12  # 曲の頭の大きさ（音色、PSG B、ビブラート、トラックの番地）
+
+
+def song_tracks(sg):
+    """tools/songs.py の Song → トラック 6 つのバイト列"""
+    lens = [sg.ticks(t[2]) for t in sg.tracks] + [sg.ticks(sg.drums)]
+    assert len(set(lens)) == 1, '%s: トラックの長さがそろっていない %s' % (sg.key, lens)  # くり返すとずれていくため
+    out = []
+    for inst, gate, text in sg.tracks:
+        b = [0x81, inst, 0x84, gate]
+        if sg.loop:
+            b.append(0x82)
+        for tok in text.split():
+            if tok[0] == '@':
+                b += [0x81, int(tok[1:], 16)]
+                continue
+            if tok[0] == '~':
+                b += [0x84, int(tok[1:])]
+                continue
+            nm, ln = tok.split('.')
+            d = int(ln) * sg.unit
+            assert d <= 255, '%s: 長すぎる音（%s）' % (sg.key, tok)
+            b += [0x80, d] if nm == 'r' else [songs.midi(nm), d]
+        b.append(0x83 if sg.loop else 0xFF)
+        out.append(b)
+    bits = {'B': 16, 'S': 8, 'T': 4, 'C': 2, 'H': 1}
+    r = [0x82] if sg.loop else []
+    for tok in sg.drums.split():
+        nm, ln = tok.split('.')
+        m = 0
+        if nm != 'r':
+            for ch in nm:
+                m |= bits[ch]
+        d = int(ln) * sg.unit
+        while d > 0:
+            dd = min(d, 255)
+            r += [m, dd]
+            m = 0
+            d -= dd
+    r.append(0x83 if sg.loop else 0xFF)
+    out.append(r)
+    return out
+
+
+def music_bin(all_songs):
+    """曲をセグメント（16KB ずつ、0x8000 から）に詰める。1 つの曲はセグメントをまたがない"""
+    segs = [bytearray()]
+    table = []
+    pos = 3 * len(all_songs)
+    segs[0] += bytes(pos)
+    for sg in all_songs:
+        trs = song_tracks(sg)
+        size = HEAD + sum(len(t) for t in trs)
+        if len(segs[-1]) + size > 0x4000:
+            segs.append(bytearray())
+        seg = segs[-1]
+        base = 0x8000 + len(seg)
+        head = list(sg.patch) + ([sg.psgb[0], sg.psgb[1]] if sg.psgb else [0xFF, 0]) + [sg.vib]
+        addr = base + HEAD
+        ptrs = []
+        for t in trs:
+            ptrs += [addr & 0xFF, addr >> 8]
+            addr += len(t)
+        seg += bytes(head + ptrs)
+        for t in trs:
+            seg += bytes(t)
+        table.append((len(segs) - 1, base))
+    assert len(segs) <= MUSIC_SEGS, '曲が MUSIC_SEGS に入らない'
+    for i, (sn, base) in enumerate(table):
+        segs[0][i * 3:i * 3 + 3] = bytes([sn, base & 0xFF, base >> 8])
+    while len(segs) < MUSIC_SEGS:
+        segs.append(bytearray())
+    out = bytearray()
+    for sg in segs:
+        out += sg + bytes(0x4000 - len(sg))
+    return bytes(out), [len(s) for s in segs if s]
+
+
 def main(out):
     L = ['; tools/gen_music.py が生成。手で編集しない', '\t.module\tmusic', '\t.area\t_CODE']
 
@@ -236,13 +242,7 @@ def main(out):
         for i in range(0, len(data), 16):
             L.append('\t.db\t' + ', '.join('0x%02X' % b for b in data[i:i + 16]))
 
-    L.append('_bgm_song0::')
-    for i in range(6):
-        L.append('\t.dw\ts0t%d' % i)
-    for i, t in enumerate(SONG0):
-        emit('s0t%d' % i, t)
     # 効果音の表（_sfx_tab）と中身はテーマの塊に置く（tools/gen_gfx.py の themes。テーマごとに音を変えるため）
-    emit('_fm_custom:', FM_CUSTOM)
     L.append('_psg_tab::')
     pt = psg_table()
     for i in range(0, 128, 8):
@@ -256,8 +256,18 @@ def main(out):
     hdr = ['/* tools/gen_music.py が生成。手で編集しない */']
     for i, k in enumerate(SFX_ORDER):
         hdr.append('#define SFX_%s %d' % (k, i))
+    al = songs.all_songs()
+    for i, sg in enumerate(al):
+        hdr.append('#define BGM_%s %d' % (sg.key, i))
+    hdr.append('#define BGM_OFF 0xFF')
+    hdr.append('#define NBGM %d' % len(al))
+    hdr.append('#define BGM_GAME %d   /* ゲーム中に選べる曲の最初 */' % len(songs.OTHER_SONGS))
+    hdr.append('#define NBGM_GAME %d' % len(songs.GAME_SONGS))
+    hdr.append('#define BGM_NAMES {%s}' % ', '.join('"%s"' % sg.title for sg in al))
     open(out.rsplit('.', 1)[0] + '.h', 'w').write('\n'.join(hdr) + '\n')
-    print('gen_music: song %d bytes, sfx %d' % (sum(len(t) for t in SONG0), len(SFX)))
+    data, used = music_bin(al)
+    open(out.rsplit('/', 1)[0] + '/music.bin', 'wb').write(data)
+    print('gen_music: 曲 %d（セグメントの使用 %s バイト）, sfx %d' % (len(al), used, len(SFX)))
 
 
 if __name__ == '__main__':

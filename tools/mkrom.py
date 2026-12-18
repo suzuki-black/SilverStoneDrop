@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ASCII8 メガロムを組み立てる（指示書 3章）。
 
-  mkrom.py out.rom boot.ihx res.ihx game.ihx title.ihx pcm.bin theme0.bin theme1.bin
+  mkrom.py out.rom boot.ihx res.ihx game.ihx title.ihx pcm.bin theme0.bin theme1.bin pic.bin music.bin
 
   bank 0      boot.ihx（0x4000〜0x5FFF）
   bank 2-3    res.ihx（0x4000〜THEME_A）  → 常駐部（THEME_A から後ろはテーマの塊。src/res/mem.inc）
@@ -9,6 +9,8 @@
   bank 6-7    title.ihx（0x8000〜0xBFFF）→ タイトル・結果
   bank 8-11   pcm.bin（32KB = 2 セグメント）
   bank 12-15  theme0.bin・theme1.bin（16KB ずつ。tools/gen_gfx.py themes）
+  bank 16-    pic.bin（タイトルの絵。tools/gen_pic.py。起動のとき VRAM へ写す）
+  bank 24-27  music.bin（曲。tools/gen_music.py。SEG_MUSIC・SEG_MUSIC2 へ写す）
   残りは 0xFF。全体 256KB（32 バンク）。番地の並びは src/res/mem.inc と合わせる。
 """
 import sys
@@ -43,7 +45,7 @@ def load_ihx(path, lo, hi, name):
     return bytes(img)
 
 
-def main(out, boot, res, game, title, pcm, theme0, theme1):
+def main(out, boot, res, game, title, pcm, theme0, theme1, pic, music):
     rom = bytearray(b'\xFF' * ROM_SIZE)
 
     def put(bank, data):
@@ -60,6 +62,13 @@ def main(out, boot, res, game, title, pcm, theme0, theme1):
         t = open(f, 'rb').read()
         assert len(t) == 0x4000
         put(12 + 2 * k, t)
+    p = open(pic, 'rb').read()
+    assert len(p) <= 16 * 0x2000, 'pic.bin が大きすぎる'
+    put(16, p)
+    m = open(music, 'rb').read()
+    assert len(m) == 0x8000, 'music.bin は 32KB（セグメント 2 つ）'
+    put(24, m)
+    print('mkrom: pic    %5d バイト（bank 16〜%d）' % (len(p), 16 + (len(p) - 1) // 0x2000))
     open(out, 'wb').write(rom)
     print('mkrom: %s（%dKB）' % (out, len(rom) // 1024))
 

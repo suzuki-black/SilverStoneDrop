@@ -9,6 +9,8 @@
 ;   bank 10-11  PCM の続き（声など）                → SEG_PCM2
 ;   bank 12-13  テーマ 0（宝石版）の塊              → SEG_THEME0
 ;   bank 14-15  テーマ 1（MERGE MODE、PR 版）の塊   → SEG_THEME1
+;   bank 16-22  タイトルの絵（SCREEN 12）         → 起動のとき VRAM へ（セグメントには写さない）
+;   bank 24-27  曲（tools/gen_music.py の music.bin） → SEG_MUSIC・SEG_MUSIC2
 ;
 ; ページ3（0xC000〜）
 ;   0xC000-0xC00F  ローダーと常駐部が共有する固定番地（下）
@@ -26,6 +28,12 @@ BANK_PCM	= 8
 BANK_PCM2	= 10
 BANK_THEME0	= 12
 BANK_THEME1	= 14
+BANK_MUSIC	= 24
+BANK_PIC	= 16		; bank 16-22  タイトルの絵（SCREEN 12。tools/gen_pic.py）。起動のとき VRAM のページ1 へ写す
+
+; タイトルの絵の VRAM の番地（ページ1 の行 16〜。tools/gen_pic.py の PIC_Y0・THEME_ROWS・PIC_H と合わせる）
+PIC_VADDR	= 0x11000
+PIC_PAGES	= 216		; 256 バイトの数（行 16〜231）
 
 SEG_GAME	= 1
 SEG_RES		= 2
@@ -34,7 +42,9 @@ SEG_PCM		= 4
 SEG_PCM2	= 5
 SEG_THEME0	= 6
 SEG_THEME1	= 7
-SEG_NEED	= 8		; 使うセグメント 0〜7
+SEG_MUSIC	= 8		; 曲（docs/決定記録.md 2026-12-18。音のドライバが割り込みの中でページ2 に出す）
+SEG_MUSIC2	= 9
+SEG_NEED	= 10		; 使うセグメント 0〜9
 
 V_CART		= 0xC000	; カートリッジのスロット ID
 V_RAM		= 0xC001	; マッパー RAM のスロット ID（F000SSPP）

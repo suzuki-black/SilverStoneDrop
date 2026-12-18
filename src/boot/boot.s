@@ -247,6 +247,52 @@ blob:
 	pop	hl
 	jr	1$
 2$:
+	; タイトルの絵（SCREEN 12）を VRAM のページ1 へ写す（docs/決定記録.md 2026-12-18）。
+	; SCREEN 7・8・10〜12 では VRAM の並びが 2 つのバンクに振り分けられ、CPU の番地もそのモードのときだけ
+	; その並びに変換される。だから写す間は VDP を SCREEN 8 のモード（G7）にしておく（表示は止める）
+	ld	a, #0x00
+	out	(0x99), a
+	ld	a, #0x81		; R#1 = 0（表示を止める）
+	out	(0x99), a
+	ld	a, #0x0E
+	out	(0x99), a
+	ld	a, #0x80		; R#0 = G7
+	out	(0x99), a
+	ld	a, #PIC_VADDR >> 14
+	out	(0x99), a
+	ld	a, #0x8E		; R#14
+	out	(0x99), a
+	ld	a, #PIC_VADDR & 0xFF
+	out	(0x99), a
+	ld	a, #((PIC_VADDR >> 8) & 0x3F) | 0x40
+	out	(0x99), a
+	ld	e, #BANK_PIC
+	ld	d, #PIC_PAGES
+4$:
+	ld	a, e
+	ld	(0x6000), a
+	inc	a
+	ld	(0x6800), a
+	inc	a
+	ld	e, a
+	ld	hl, #0x4000
+5$:
+	ld	bc, #0x0098		; B = 0 → 256 バイト
+	otir
+	dec	d
+	jr	z, 6$
+	bit	7, h			; 0x8000 まで読んだら次のバンク
+	jr	z, 5$
+	jr	4$
+6$:
+	xor	a, a
+	out	(0x99), a
+	ld	a, #0x80		; R#0 = 0
+	out	(0x99), a
+	xor	a, a
+	out	(0x99), a
+	ld	a, #0x8E		; R#14 = 0
+	out	(0x99), a
 	ld	a, #0
 	ld	(0x6000), a		; カートリッジを電源投入時の並びに戻しておく
 	ld	a, #SEG_GAME
@@ -280,5 +326,7 @@ copy_tbl:
 	.db	BANK_PCM2, SEG_PCM2
 	.db	BANK_THEME0, SEG_THEME0
 	.db	BANK_THEME1, SEG_THEME1
+	.db	BANK_MUSIC, SEG_MUSIC
+	.db	BANK_MUSIC + 2, SEG_MUSIC2
 	.db	0xFF
 blob_end:

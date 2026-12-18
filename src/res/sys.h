@@ -16,6 +16,7 @@ typedef unsigned long u32;
 #define SEG_PCM2 5
 #define SEG_THEME0 6 /* テーマの塊（src/res/mem.inc） */
 #define SEG_THEME1 7
+#define SEG_MUSIC 8 /* 曲（src/res/mem.inc） */
 #define V_SEGS (*(volatile u8 *)0xC002)
 
 /* src/res/vdp.inc と同じ値 */
@@ -104,7 +105,12 @@ void spr_pattern(u8 no, const u8 *p32);
 
 /* snd.c — 音 */
 void snd_init(void);
-void bgm_play(u8 on);
+void bgm_play(u8 song); /* BGM_xxx（music.h）。BGM_OFF で止める */
+u8 bgm_busy(void);      /* 1 = 曲が鳴っている（くり返さない曲が終わったら 0） */
+void mus_map(u8 seg);
+void mus_unmap(void);
+extern u8 g_pg2;
+extern u8 g_song;
 void sfx_play(u8 id);
 void snd_tick(void);
 void snd_silence(void);
@@ -115,6 +121,7 @@ void rnd_seed(u16 s);
 extern u32 g_score, g_last_score; /* 6 桁（999999 で止める） */
 extern u32 g_rank[5];
 extern u8 g_rank_new;   /* 今回の得点が入った順位（0〜4）、入らなければ 0xFF */
+extern u8 g_best;       /* 今回いちばん大きく育てた石の段階（1〜12） */
 
 /* ページ2 のモジュールの入口（src/game/modhead.s・src/title/modhead.s） */
 #define MOD_MAIN ((void (*)(void))0x8000)

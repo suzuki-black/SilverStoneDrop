@@ -43,17 +43,19 @@ $(B):
 	@mkdir -p $(B)
 
 # --- 生成データ
-$(B)/gfx_res.s: tools/gen_gfx.py tools/stones.py tools/gen_music.py | $(B)
+$(B)/gfx_res.s: tools/gen_gfx.py tools/stones.py tools/gen_music.py tools/songs.py | $(B)
 	$(PYTHON) tools/gen_gfx.py res $@
 $(B)/gfx_game.s: tools/gen_gfx.py tools/stones.py | $(B)
 	$(PYTHON) tools/gen_gfx.py game $@
 # テーマの塊（宝石版・PR 版）と、その固定部分の番地
-$(B)/themesyms.s: tools/gen_gfx.py tools/stones.py tools/theme_pr.py tools/gen_music.py src/res/mem.inc assets/ref/author_icon.png | $(B)
+$(B)/themesyms.s: tools/gen_gfx.py tools/stones.py tools/theme_pr.py tools/gen_music.py tools/songs.py src/res/mem.inc assets/ref/author_icon.png | $(B)
 	$(PYTHON) tools/gen_gfx.py themes $(B)
 $(B)/theme0.bin $(B)/theme1.bin: $(B)/themesyms.s
-$(B)/music.s: tools/gen_music.py | $(B)
+$(B)/music.s: tools/gen_music.py tools/songs.py | $(B)
 	$(PYTHON) tools/gen_music.py $(B)/music.s
-$(B)/music.h: $(B)/music.s
+$(B)/music.h $(B)/music.bin: $(B)/music.s
+$(B)/pic.bin: tools/gen_pic.py tools/gen_gfx.py $(wildcard assets/title/*.png) | $(B)
+	$(PYTHON) tools/gen_pic.py $@ $(B)/pic_preview.png
 $(B)/pcm.bin: tools/gen_pcm.py assets/voice_title.u8 | $(B)
 	$(PYTHON) tools/gen_pcm.py $@
 
@@ -88,8 +90,8 @@ $(B)/game.ihx: $(GAME_OBJ)
 $(B)/title.ihx: $(TITLE_OBJ)
 	$(CC) $(MOD_LD) -o $@ $(TITLE_OBJ)
 
-$(ROM): $(B)/boot.ihx $(B)/res.ihx $(B)/game.ihx $(B)/title.ihx $(B)/pcm.bin $(B)/theme0.bin $(B)/theme1.bin tools/mkrom.py
-	$(PYTHON) tools/mkrom.py $@ $(B)/boot.ihx $(B)/res.ihx $(B)/game.ihx $(B)/title.ihx $(B)/pcm.bin $(B)/theme0.bin $(B)/theme1.bin
+$(ROM): $(B)/boot.ihx $(B)/res.ihx $(B)/game.ihx $(B)/title.ihx $(B)/pcm.bin $(B)/theme0.bin $(B)/theme1.bin $(B)/pic.bin $(B)/music.bin tools/mkrom.py
+	$(PYTHON) tools/mkrom.py $@ $(B)/boot.ihx $(B)/res.ihx $(B)/game.ihx $(B)/title.ihx $(B)/pcm.bin $(B)/theme0.bin $(B)/theme1.bin $(B)/pic.bin $(B)/music.bin
 
 # --- 実行
 # 検証の openMSX は設定の写し（build/run/settings.xml）で動かす。作者の settings.xml を書き換えないため。
