@@ -118,7 +118,7 @@ Stones you drop are stages 1–5. Two stage-12 stones vanish together for 4096. 
 - It has not been run on real hardware yet. The author's machine is not in good shape, so testing on real hardware may have to wait.
 
 ### Download
-The ROM is on the [Releases page](https://github.com/suzuki-black/SilverStoneDrop/releases/latest). `SilverStoneDrop-0.0.1.zip` holds
+The ROM is on the [Releases page](https://github.com/suzuki-black/SilverStoneDrop/releases/latest). `SilverStoneDrop-0.1.0.zip` holds
 `SilverStoneDrop [ASCII8].rom`, a 256 KB ASCII8 MegaROM image, and the license. It needs an MSX turboR (or openMSX with a turboR machine).
 
 ### Building
@@ -270,7 +270,7 @@ names, logos or mascots. The icon on its large stones is the author's own.
 - 実機ではまだ動かしていません。作者の実機の調子が悪く、実機での確認はしばらくできないかもしれません。
 
 ### ダウンロード
-ROM は [Releases のページ](https://github.com/suzuki-black/SilverStoneDrop/releases/latest)にあります。`SilverStoneDrop-0.0.1.zip` の中身は
+ROM は [Releases のページ](https://github.com/suzuki-black/SilverStoneDrop/releases/latest)にあります。`SilverStoneDrop-0.1.0.zip` の中身は
 256KB の ASCII8 メガROM イメージ `SilverStoneDrop [ASCII8].rom` とライセンスです。MSX turboR（または turboR の機種を使う openMSX）で動きます。
 
 ### ビルド

@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-19
+
+曲を 8 曲にし、お助けの道具「賢者の石」と、SCREEN 12 のタイトルの絵を足した版。
+
 ### Added
 - 曲を 8 曲に: ゲーム中の 5 曲（選べる）、タイトル、ランキング、ゲームオーバー。どれもオリジナルの FM の音色で、PSG を重ねる。
 - ゲームに入ると曲を選ぶ画面（←→ で選んで鳴らし、SPACE で始める）。サウンドテストにも全曲。
@@ -38,5 +42,6 @@
 - F1 でソフトウェアの一時停止、一時停止中の ESC でやめる。上位 5 つの得点のランキング（電源を切ると消える）。
 - `make test`（RAM 512KB の機械）と `make test256`（増設していない RAM 256KB の機械）の openMSX の自動プレイ試験。
 
-[Unreleased]: https://github.com/suzuki-black/SilverStoneDrop/compare/v0.0.1...HEAD
+[Unreleased]: https://github.com/suzuki-black/SilverStoneDrop/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/suzuki-black/SilverStoneDrop/compare/v0.0.1...v0.1.0
 [0.0.1]: https://github.com/suzuki-black/SilverStoneDrop/releases/tag/v0.0.1

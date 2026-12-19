@@ -17,7 +17,7 @@ PYTHON = python3
 B = build
 NAME = SilverStoneDrop
 # 版の番号。上げるときは CHANGELOG.md の見出しと README のダウンロードの節も合わせる
-VERSION = 0.0.1
+VERSION = 0.1.0
 ROM = $(B)/$(NAME).rom
 MACHINE ?= My_FS-A1ST_512K
 OPENMSX ?= openmsx
