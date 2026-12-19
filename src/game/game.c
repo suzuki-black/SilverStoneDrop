@@ -65,6 +65,8 @@ u8 g_nomerge; /* 計測用: 1 なら合体させない（石を 64 個まで積�
 #define sqA ((u8 *)0xD800)
 #define sqB ((u8 *)0xDC00)
 #define F_TOUCH 8
+#define F_PH 4     /* 賢者の石が当たったときに箱にあった石（とそれが元の合体でできた石）。後始末の対象 */
+#define PH_T 90    /* 賢者の石の後始末のフレーム数（1.5 秒）。この間に線を越えた F_PH の石は消える */
 extern u8 nord, grp, g_nmerge, g_mlist[16]; /* phys.s */
 void solve(void);
 void phys_pre(void);
@@ -80,6 +82,7 @@ static u32 shown_score;
 static u8 in_now, in_prev, in_edge, auto_tx, max_st;
 static u8 tarn_cnt;              /* いぶしを進めるフレームの数え */
 extern u8 g_tarn_go, g_dead;     /* phys.s: いぶしを進めるステップか（game.c が書く）/ デッドラインを越えた石があるか（phys_post が書く） */
+static u8 ph_t;                 /* 賢者の石の後始末の残りフレーム（0 = していない） */
 static u8 since_hm;              /* 前の道具からの石の数 */
 u8 g_hm_on, g_hm_hits, g_cr_hits, g_ph_hits; /* 落ちている道具（tools/test.tcl も読む）、金槌・るつぼ・賢者の石を使った回数 */
 u8 g_hm_kind;                    /* 落ちている道具: HAMMER か CRUCIBLE（試験の撮影も読む） */
@@ -571,7 +574,7 @@ static u16 tarn_pts(u16 pts, u8 t)
 
 static void merge(u8 i, u8 j)
 {
-    u8 s = st[i];
+    u8 s = st[i], ph = (flg[i] | flg[j]) & F_PH; /* どちらかが後始末の対象なら、できた石も対象 */
     u16 pts;
     u8 t = (u8)((tarn[i] + tarn[j]) >> 1); /* 新しい石のいぶしは 2 つの平均 */
     s16 mx = (sx[i] + sx[j]) >> 1, my = (sy[i] + sy[j]) >> 1;
@@ -588,7 +591,7 @@ static void merge(u8 i, u8 j)
     st[i] = s;
     sx[i] = qx[i] = mx;
     sy[i] = qy[i] = my;
-    flg[i] = F_MERGED;
+    flg[i] = F_MERGED | ph;
     mcool[i] = MERGE_COOL; /* 連鎖を一段ずつ見せる */
     rest[i] = 0;
     tarn[i] = t;
@@ -637,9 +640,35 @@ static void physics(u8 nf)
     g_perf_ppost = timer_now() - t0;
 }
 
-/* デッドライン（止まっている石も対象。指示書 10章）といぶし */
-static void check(void)
+/* 賢者の石の後始末: 目印の付いた石が線を越えていたら消す。大きくした石も同じ（点はもう入っている） */
+static void ph_sweep(u8 nf)
 {
+    u8 j;
+    for (j = 0; j < NMAX; j++) {
+        u8 s = st[j];
+        if (s && (flg[j] & (F_PH | F_GRACE)) == F_PH && sy[j] - r88[s] < DEAD_Y * 256) {
+            st[j] = 0;
+            fx_sparkle(sx[j], sy[j], 2, 12);
+            wake_area(sx[j], sy[j], r88[s] + 2 * 256, 0);
+        }
+    }
+    if (ph_t > nf) {
+        ph_t -= nf;
+        return;
+    }
+    ph_t = 0;
+    for (j = 0; j < NMAX; j++)
+        flg[j] &= ~F_PH;
+}
+
+/* デッドライン（止まっている石も対象。指示書 10章）といぶし */
+static void check(u8 nf)
+{
+    if (ph_t) { /* 後始末のあいだは、線を越えている時間を数えない */
+        ph_sweep(nf);
+        danger = 0;
+        return;
+    }
     if (g_dead) { /* phys_post が数えた */
         if (danger < 255)
             danger++;
@@ -654,12 +683,12 @@ static void check(void)
 
 /* ------------------------------------------------------------------ 金槌 */
 /* 次に来るもの。石が 10 個以上あり、前の道具から 10 個以上たっていたら、1/8 で金槌、1/32 でるつぼ。
-   石が PHILO_N 個以上なら、さらに 1/64 で賢者の石 */
+   石が PHILO_N 個以上なら、さらに金槌と同じ 1/8 で賢者の石（作者の指定 2026-12-19。はじめは 1/64） */
 static u8 pick_next(void)
 {
     if (g_nstones >= 10 && since_hm >= 10) {
         u8 r = rnd8();
-        if ((r & 63) == 2 && g_nstones >= PHILO_N) {
+        if ((r & 7) == 4 && g_nstones >= PHILO_N) {
             since_hm = 0;
             return PHILO;
         }
@@ -730,9 +759,21 @@ static void philo_hit(u8 i)
 {
     u8 s = st[i], j, n = 0, ns;
     u16 pts = 0;
-    s16 x = sx[i], y = sy[i];
+    s16 x, y;
     g_hm_on = 0;
     g_ph_hits++;
+    /* 後始末: いま箱にある石に目印を付け、1.5 秒のあいだ線を越えたら消す（作者の指定 2026-12-19） */
+    for (j = 0; j < NMAX; j++)
+        if (st[j])
+            flg[j] |= F_PH;
+    ph_t = PH_T;
+    danger = 0;
+    /* 大きくするのは、集める石のうちいちばん下の石（線からはみ出しにくい） */
+    for (j = 0; j < NMAX; j++)
+        if (st[j] == s && sy[j] > sy[i])
+            i = j;
+    x = sx[i];
+    y = sy[i];
     for (j = 0; j < NMAX; j++) {
         if (st[j] != s || j == i)
             continue;
@@ -966,7 +1007,7 @@ static void step(u8 nf)
     hammer_step(nf);
     {
         u16 t1 = timer_now();
-        check();
+        check(nf);
         g_perf_post = timer_now() - t1;
     }
     g_perf_phys = timer_now() - t0;
@@ -993,7 +1034,7 @@ static void game_init(void)
         st[i] = 0;
     nord = 0;
     frame = 0;
-    danger = over = paused = hitstop = 0;
+    danger = over = paused = hitstop = ph_t = 0;
     pcm_req = 0xFF;
     g_score = 0;
     max_st = 5;

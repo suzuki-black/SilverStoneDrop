@@ -68,8 +68,10 @@ engraved charms to a jewelled silver skull and, last, a silver dragon.
   Tools hit only with their tip: a dotted line shows which stone the tool will land on, marked with a red ×.
 - **Crucible:** more rarely, a crucible comes instead. It melts every stone of the same stage as the first one it touches —
   a lucky way out of a crowded box.
-- **Philosopher's stone:** rarest of all, and only when the box is crowded. It gathers every stone of the same stage as the
-  first one it touches into a single new stone one stage up (two stages up when it gathers four or more), polished like new.
+- **Philosopher's stone:** only when the box is crowded, then as often as the hammer. It gathers every stone of the same stage as the
+  first one it touches into a single new stone one stage up (two stages up when it gathers four or more), polished like new,
+  grown in place of the lowest of them. For 1.5 seconds afterwards, any stone that was already in the box and ends up above
+  the dotted line simply vanishes, so the rescue never ends your game.
 - **Two themes:** the silver jewels, and **MERGE MODE**, where the stones are pull requests. Small ones are black-and-white
   screens of code; then come version numbers (0.1, 0.2, 0.3), a release candidate, v1.0 and v2.0. The hammer becomes a revert,
   the crucible a bulk close of duplicates, the philosopher's stone a squash merge, and stale pull requests turn grey. Colours, sounds, the title and the game-over text
@@ -222,8 +224,9 @@ names, logos or mascots. The icon on its large stones is the author's own.
 - **金槌:** ときどき石の代わりに金槌が来ます。最初に当たった石を 1 段階下げます。
   道具は先端だけで当たります。持っている間は、当たる石まで点線が伸び、当たる所に赤い × が付きます。
 - **るつぼ:** もっとまれに、るつぼが来ます。最初に触れた石と同じ段階の石を、箱の中からまとめて溶かします。運がよければ一発逆転です。
-- **賢者の石:** いちばんまれで、箱が混んでいるときだけ来ます。最初に触れた石と同じ段階の石を箱の中から全部集め、
-  1 段階上の新品の石 1 個にまとめます（4 個以上集めたら 2 段階上）。
+- **賢者の石:** 箱が混んでいるときだけ、金槌と同じくらいの割合で来ます。最初に触れた石と同じ段階の石を箱の中から全部集め、
+  1 段階上の新品の石 1 個にまとめます（4 個以上集めたら 2 段階上）。大きくするのは、集めた石のうちいちばん下の石です。
+  そのあと 1.5 秒のあいだ、もとから箱にあった石が点線より上に出たら消えるので、助けたせいでゲームオーバーにはなりません。
 - **2 つのテーマ:** 銀と宝石の版と、石がプルリクエストになる **MERGE MODE**。小さい石は白黒のソースの画面、
   そこから版の数字（0.1・0.2・0.3）、リリース候補、v1.0、v2.0 へ。金槌は revert、るつぼは重複の一括クローズ、賢者の石は squash merge になり、放置された PR は灰色になります。
   色・音・タイトル・ゲームオーバーの言葉がテーマで変わり、ルールと得点は同じです。テーマはタイトルから入る隠しのコンフィグ画面で替えます。
