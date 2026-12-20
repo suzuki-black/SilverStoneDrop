@@ -300,10 +300,61 @@ static void field_init(void)
     field_clear();
 }
 
+/* 格子が光る（演出の試し ①、2026-12-20）: 合体でできた石のまわりだけ、格子をエフェクトの色で光らせる。
+   石の半径 + 広がり（glow_e ブロック）の円の中の格子のブロックを塗る。石はあとから描くので、石の縁に光の輪が残る。
+   前半は theme_par[2]（明るい色）、後半は theme_par[3]。広がりは 1 ブロックから glow_e まで伸びる */
+#define GLOW_T 14
+static u8 glow_t, glow_x, glow_y, glow_r, glow_e, pop_bx, pop_by; /* pop_bx/by: 最後に得点を出した所（ブロック） */
+
+/* 光の中心は、直前に fx_popup に渡した位置 */
+static void glow_set(u8 ns, u8 e)
+{
+    if (glow_t && e < glow_e)
+        return;
+    glow_t = GLOW_T;
+    glow_x = pop_bx;
+    glow_y = pop_by;
+    glow_r = (u8)(r88[ns] >> 8);
+    glow_e = e;
+}
+
+static u8 isqrt16(u16 v);
+
+static void glow_draw(void)
+{
+    u8 x, y, y0, y1, col, d, dy, hw, xa, xb, k;
+    u16 rr;
+    if (!glow_t)
+        return;
+    glow_t--;
+    d = glow_r + 1 + (u8)((glow_e * (u8)(GLOW_T - glow_t)) / GLOW_T);
+    rr = (u16)d * d;
+    col = theme_par[glow_t >= GLOW_T / 2 ? 2 : 3];
+    y0 = glow_y > d ? glow_y - d : 0;
+    y1 = glow_y + d < FLOOR_Y - 1 ? glow_y + d : FLOOR_Y - 1;
+    for (y = y0; y <= y1; y++) {
+        u8 *row;
+        if (y == DEAD_Y - 1)
+            continue;
+        dy = y > glow_y ? y - glow_y : glow_y - y;
+        hw = isqrt16(rr - (u16)dy * dy); /* この行で円の中に入る横の半幅 */
+        xa = glow_x > BOX_L + hw ? glow_x - hw : BOX_L;
+        xb = glow_x + hw < BOX_R - 1 ? glow_x + hw : BOX_R - 1;
+        row = backbuf + (u16)(y >> 3) * 256 + (y & 7);
+        /* 格子のブロックは 1 行に 8 列ごと 2 つ（x ≡ −y と x ≡ y、mod 8）。そこだけを塗る（lattice() と同じ置き方） */
+        for (k = 0; k < 2; k++)
+            for (x = xa + ((u8)((k ? y : -y) - xa) & 7); x <= xb; x += 8) {
+                u8 *p = row + (x >> 1) * 8;
+                *p = (x & 1) ? (*p & 0xF0) | col : (*p & 0x0F) | (col << 4);
+            }
+    }
+}
+
 static void draw(void)
 {
     u8 i;
     field_clear();
+    glow_draw();
     if (hold_st && hold_st < HAMMER) { /* 落とす位置の目安（点線） */
         u8 x = (u8)(hold_x >> 8);
         for (i = DEAD_Y + 1; i < FLOOR_Y; i += 3)
@@ -389,6 +440,8 @@ static void fx_popup(s16 x, s16 y, u16 val, u8 big)
     u8 k = pop_next;
     s16 px = (x >> 6) - 14, py = (y >> 6) - 8;
     pop_next ^= 1;
+    pop_bx = (u8)(x >> 8);
+    pop_by = (u8)(y >> 8);
     if (px < 0)
         px = 0;
     if (px > 150)
@@ -539,10 +592,13 @@ static void fx_merge(u8 ns, s16 x, s16 y, u16 pts, u8 bonus)
         pcm_req = PCM_ANVIL;
         sfx_play(SFX_BONUS);
         fx_popup(x, y, pts, 1);
+        glow_set(NSTAGE, 10);
         fx_sparkle(x, y, 3, 30);
         return;
     }
     fx_popup(x, y, pts, ns >= 9);
+    if (ns >= 5)
+        glow_set(ns, ns - 3); /* 大きい石ほど広く: 5 段階目で 2 ブロック、11 段階目で 8 ブロック */
     if (ns <= 4) {
         hitstop = 1;
         sfx_play(SFX_MERGE2 + ns - 2);
@@ -812,6 +868,7 @@ static void philo_hit(u8 i)
     pcm_req = PCM_ANVIL;
     sfx_play(SFX_BONUS);
     fx_popup(x, y, pts, 1);
+    glow_set(ns, ns > 4 ? ns - 3 : 2); /* 賢者の石は小さい石でも光らせる */
     fx_sparkle(x, y, 3, 30);
     wake_area(x, y, r88[ns] + 4 * 256, 2);
 }
@@ -1034,7 +1091,7 @@ static void game_init(void)
         st[i] = 0;
     nord = 0;
     frame = 0;
-    danger = over = paused = hitstop = ph_t = 0;
+    danger = over = paused = hitstop = ph_t = glow_t = 0;
     pcm_req = 0xFF;
     g_score = 0;
     max_st = 5;
