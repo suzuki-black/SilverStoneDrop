@@ -52,6 +52,8 @@ extern volatile u8 g_front, g_flip_req, g_snd_on;
 /* 画面の分け方（次の垂直帰線から）。0 = 上 16 ラインだけ SCREEN 1、
    1 = タイトル: さらにライン 100〜111 と 172〜191 も SCREEN 1（帯の文字の行 13 と 22 が見える） */
 extern volatile u8 g_split_sel;
+/* 画面を揺らす演出: g_shake_t フレームのあいだ、下の帯を ±g_shake_a ラインで交互にずらす（sys.s の split_top） */
+extern volatile u8 g_shake, g_shake_t, g_shake_a;
 extern u8 g_pen;
 extern u16 g_len;
 extern u16 g_vdp_us;
@@ -112,6 +114,7 @@ void mus_unmap(void);
 extern u8 g_pg2;
 extern u8 g_song;
 void sfx_play(u8 id);
+extern u8 g_sfx_tr; /* 次の sfx_play だけ、効果音を上げる半音数（連鎖） */
 void snd_tick(void);
 void snd_silence(void);
 

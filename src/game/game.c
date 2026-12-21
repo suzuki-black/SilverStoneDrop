@@ -300,25 +300,43 @@ static void field_init(void)
     field_clear();
 }
 
-/* 格子が光る（演出の試し ①、2026-12-20）: 合体でできた石のまわりだけ、格子をエフェクトの色で光らせる。
+/* 格子が光る（演出 ①、2026-12-20）: 合体でできた石のまわりだけ、格子をエフェクトの色で光らせる。
    石の半径 + 広がり（glow_e ブロック）の円の中の格子のブロックを塗る。石はあとから描くので、石の縁に光の輪が残る。
    前半は theme_par[2]（明るい色）、後半は theme_par[3]。広がりは 1 ブロックから glow_e まで伸びる */
+/* 演出（①〜④）は一度に数十ブロックしか塗らないので、大きさを優先してコンパイルする（ゲームの区画の空きのため） */
+#pragma opt_code_size
 #define GLOW_T 14
 static u8 glow_t, glow_x, glow_y, glow_r, glow_e, pop_bx, pop_by; /* pop_bx/by: 最後に得点を出した所（ブロック） */
+#define RING_T 12
+static u8 ring_t;
+static void shard_set(u8 e);
 
-/* 光の中心は、直前に fx_popup に渡した位置 */
+/* 光と光の輪（③）を出す。中心は、直前に fx_popup に渡した位置。e: 光の広がり（ブロック）。
+   輪の広がりは e × 2 + 2（5 段階目で 6、11 段階目で 18、竜で 22） */
 static void glow_set(u8 ns, u8 e)
 {
     if (glow_t && e < glow_e)
         return;
     glow_t = GLOW_T;
+    ring_t = RING_T;
     glow_x = pop_bx;
     glow_y = pop_by;
     glow_r = (u8)(r88[ns] >> 8);
     glow_e = e;
+    shard_set(e);
 }
 
 static u8 isqrt16(u16 v);
+
+/* 画面を揺らす（演出 ②、2026-12-20）: 大きい合体で、下の帯（箱とパネル）だけを縦に揺らす。
+   揺れは割り込み（sys.s の split_top）が進める。幅 a ラインから、4 フレームごとに小さくして止める */
+static void shake_set(u8 a)
+{
+    if (g_shake_t && a < g_shake_a)
+        return;
+    g_shake_a = a;
+    g_shake_t = a * 4;
+}
 
 static void glow_draw(void)
 {
@@ -350,6 +368,110 @@ static void glow_draw(void)
     }
 }
 
+/* 光の輪（演出 ③、2026-12-20）: できた石の縁から、太さ 1 ブロックの輪が外へ広がって消える。中心と大きさは ① の光と同じ。
+   石を描いたあとに描くので、まわりの石の上にも重なる。RING_T フレームで広がり切る。
+   ring_row: 1 行の、中心から左右へ hi+1〜ho 離れたブロックを col で塗る（hi = 255 なら横一続き）。箱の内側に切り詰める */
+static void ring_row(u8 y, u8 ho, u8 hi, u8 col)
+{
+    u8 x, xa, xb;
+    xa = glow_x > BOX_L + ho ? glow_x - ho : BOX_L;
+    xb = glow_x + ho < BOX_R - 1 ? glow_x + ho : BOX_R - 1;
+    for (x = xa; x <= xb; x++) {
+        if (hi != 255 && (u8)(x + hi - glow_x) <= (u8)(hi * 2)) { /* 輪の内側（中心から hi 以内）は飛ばす */
+            x = glow_x + hi;
+            continue;
+        }
+        bb_plot(POS(x, y), col);
+    }
+}
+
+static void ring_draw(void)
+{
+    u8 y, y0, y1, col, ro, ri, dy, ho, hi;
+    if (!ring_t)
+        return;
+    ring_t--;
+    ro = glow_r + 1 + (u8)(((glow_e * 2 + 2) * (u8)(RING_T - ring_t)) / RING_T);
+    ri = ro - 1;
+    col = theme_par[ring_t >= RING_T / 2 ? 2 : 3];
+    y0 = glow_y > ro ? glow_y - ro : 0;
+    y1 = glow_y + ro < FLOOR_Y - 1 ? glow_y + ro : FLOOR_Y - 1;
+    for (y = y0; y <= y1; y++) {
+        if (y == DEAD_Y - 1)
+            continue;
+        dy = y > glow_y ? y - glow_y : glow_y - y;
+        ho = isqrt16((u16)ro * ro + ro - (u16)dy * dy); /* + ro: 丸めて輪の切れ目を無くす */
+        hi = 255; /* 輪の上と下の端は横一続き */
+        if (dy < ri) {
+            hi = isqrt16((u16)ri * ri + ri - (u16)dy * dy);
+            if (hi >= ho)
+                hi = ho - 1;
+        }
+        ring_row(y, ho, hi, col);
+    }
+}
+
+/* かけらが放射状に飛ぶ（演出 ④、2026-12-20）: できた石の縁から、かけらが全方向へ飛び散る。
+   かけらは 2×2 ブロック。位置は 1/4 ブロック（箱は横 64 ブロックなので 8 ビットに入る）、速さは 1/4 ブロック毎フレーム。
+   4 フレームごとに速さを半分にし、少し下へ落とす。SHARD_T フレームで消える（終わりの 6 フレームは点滅）。
+   数は大きい合体ほど多い（8・12・16 個） */
+#define NSHARD 16
+#define SHARD_T 18
+static const s8 cos8[16] = { 8, 7, 6, 3, 0, -3, -6, -7, -8, -7, -6, -3, 0, 3, 6, 7 }; /* 16 方向の cos × 8 */
+static u8 sh_x[NSHARD], sh_y[NSHARD], sh_t;
+static s8 sh_vx[NSHARD], sh_vy[NSHARD];
+
+static void shard_set(u8 e)
+{
+    u8 k, j, n = e < 5 ? 8 : (e < 8 ? 12 : 16), sp = 4 + (e >> 1), r = glow_r >> 1;
+    for (k = 0; k < NSHARD; k++) {
+        sh_y[k] = 255; /* 使わない */
+        if (k >= n)
+            continue;
+        j = (u8)((k * 16 / n + (rnd8() & 1)) & 15); /* 向き。少しばらつかせる */
+        sh_x[k] = glow_x * 4 + 2 + cos8[j] * r;
+        sh_y[k] = glow_y * 4 + 2 + cos8[(j + 12) & 15] * r;
+        sh_vx[k] = (s8)((cos8[j] * sp) >> 3);
+        sh_vy[k] = (s8)((cos8[(j + 12) & 15] * sp) >> 3);
+    }
+    sh_t = SHARD_T;
+}
+
+static void shard_draw(void)
+{
+    u8 k, col, x, y;
+    if (!sh_t)
+        return;
+    sh_t--;
+    col = theme_par[sh_t >= SHARD_T / 2 ? 2 : 3];
+    for (k = 0; k < NSHARD; k++) {
+        if (sh_y[k] == 255)
+            continue;
+        if (!paused) {
+            sh_x[k] += sh_vx[k];
+            sh_y[k] += sh_vy[k];
+            if (!(sh_t & 3)) {
+                sh_vx[k] /= 2;
+                sh_vy[k] = sh_vy[k] / 2 + 1;
+            }
+        }
+        x = sh_x[k] >> 2;
+        y = sh_y[k] >> 2;
+        if (x < BOX_L || x > BOX_R - 2 || y > FLOOR_Y - 2) { /* 箱から出たら消す（上へ出ると 8 ビットが回って大きくなる） */
+            sh_y[k] = 255;
+            continue;
+        }
+        if (sh_t < 6 && (sh_t & 1))
+            continue;
+        bb_plot(POS(x, y), col);
+        bb_plot(POS(x + 1, y), col);
+        bb_plot(POS(x, y + 1), col);
+        bb_plot(POS(x + 1, y + 1), col);
+    }
+}
+
+#pragma opt_code_speed
+
 static void draw(void)
 {
     u8 i;
@@ -361,6 +483,8 @@ static void draw(void)
             bb_plot(POS(x, i), 3);
     }
     draw_stones(); /* fast.s。置き方は draw_stone() と同じ */
+    ring_draw();
+    shard_draw();
     if (hold_st >= HAMMER) { /* 道具: 当たる石まで点線を石の上に描き、当たる所に × */
         u8 x = (u8)(hold_x >> 8), y;
         s16 ty;
@@ -578,6 +702,33 @@ static void add_score(u16 v)
         g_score = 999999; /* 帯は 6 桁 */
 }
 
+/* 連鎖（演出 ⑤、2026-12-21）: 合体でできた石（ch_last）が、CH_GAP フレームのうちにまた合体したら連鎖とする（ch_n 連鎖目）。
+   点は変えない（連続合体の倍率は採らないと決めている。docs/決定記録.md 2026-12-05）。かわりに:
+   - 2 連鎖目から、合体の音を 1 連鎖ごとに全音（2 半音）上げ、光・輪・かけらを強くする（fx_merge）。数は出さない。
+   - 3 連鎖目で NEXT を金槌に、4 連鎖目で賢者の石にする（作者の選んだ案、2026-12-21）。上の帯に「CHAIN BONUS!」 */
+#define CH_GAP 60
+#define CH_SHOW 90
+static u8 ch_last, ch_n, ch_t, ch_show; /* ch_t が 0 なら ch_last は見ない */
+
+static void chain_merge(u8 i, u8 j)
+{
+    if (ch_t && (i == ch_last || j == ch_last)) {
+        u8 tool = ch_n == 2 ? HAMMER : PHILO; /* これから 3 連鎖目なら金槌、4 連鎖目からは賢者の石 */
+        if (ch_n < 255)
+            ch_n++;
+        if (ch_n >= 3 && next_st != PHILO && (tool == PHILO || next_st < HAMMER)) {
+            next_st = tool;
+            since_hm = 0;
+            panel_draw();
+            gband(10, 1, "CHAIN BONUS!");
+            ch_show = CH_SHOW;
+        }
+    } else
+        ch_n = 1;
+    ch_last = i;
+    ch_t = CH_GAP;
+}
+
 /* 合体の演出（指示書 6.5・9章）: ヒットストップ → 音 → 得点とキラキラ */
 static void fx_merge(u8 ns, s16 x, s16 y, u16 pts, u8 bonus)
 {
@@ -593,23 +744,34 @@ static void fx_merge(u8 ns, s16 x, s16 y, u16 pts, u8 bonus)
         sfx_play(SFX_BONUS);
         fx_popup(x, y, pts, 1);
         glow_set(NSTAGE, 10);
+        shake_set(6);
         fx_sparkle(x, y, 3, 30);
         return;
     }
     fx_popup(x, y, pts, ns >= 9);
-    if (ns >= 5)
+    if (ch_n >= 2)
+        g_sfx_tr = (u8)((ch_n > 7 ? 6 : ch_n - 1) * 2); /* 次の効果音を 1 連鎖ごとに全音上げる（6 回まで） */
+    if (ch_n >= 2) /* 連鎖: 小さい石でも光らせ、1 連鎖ごとに 1 ブロック広くする */
+        glow_set(ns, (u8)((ns > 4 ? ns - 3 : 2) + ch_n - 2));
+    else if (ns >= 5)
         glow_set(ns, ns - 3); /* 大きい石ほど広く: 5 段階目で 2 ブロック、11 段階目で 8 ブロック */
+    if (ns >= 8)
+        shake_set(ns - 6); /* 揺れ幅（ライン）: 8 段階目で 2、11 段階目で 5 */
+    if (ch_n >= 3)
+        shake_set(ch_n - 1); /* 3 連鎖目から小さく揺らす */
     if (ns <= 4) {
         hitstop = 1;
         sfx_play(SFX_MERGE2 + ns - 2);
         fx_sparkle(x, y, 2, (u8)(ns * 3));
     } else if (ns <= 6) {
         hitstop = 2;
-        sfx_play(SFX_HAMMER);
+        sfx_play(ch_n >= 2 ? SFX_MERGE2 + ns - 2 : SFX_HAMMER); /* 連鎖のときは音の高さで続きが分かる音にする */
         fx_sparkle(x, y, 3, (u8)(ns * 3));
     } else {
         hitstop = ns >= 9 ? 6 : 3;
         pcm_req = ns == NSTAGE ? PCM_BURNER : PCM_HAMMER;
+        if (ch_n >= 2)
+            sfx_play(SFX_MERGE2 + ns - 2); /* PCM のあとに鳴る */
         fx_sparkle(x, y, 3, (u8)(ns * 2));
     }
 }
@@ -635,6 +797,7 @@ static void merge(u8 i, u8 j)
     u8 t = (u8)((tarn[i] + tarn[j]) >> 1); /* 新しい石のいぶしは 2 つの平均 */
     s16 mx = (sx[i] + sx[j]) >> 1, my = (sy[i] + sy[j]) >> 1;
     st[j] = 0;
+    chain_merge(i, j);
     if (s == NSTAGE) { /* ドラゴンどうし: 両方消えてボーナス（指示書 6.5）。点は次の段階があったときの 2 倍の 4096 */
         st[i] = 0;
         pts = tarn_pts(stone_score[NSTAGE - 1] * 2, t);
@@ -853,6 +1016,9 @@ static void philo_hit(u8 i)
     st[i] = ns;
     flg[i] = F_MERGED;
     mcool[i] = MERGE_COOL;
+    ch_last = i; /* 育った石がすぐ合体したら連鎖に数える */
+    ch_n = 1;
+    ch_t = CH_GAP;
     rest[i] = 0;
     tarn[i] = 0;
     shk[i] = 0;
@@ -868,7 +1034,9 @@ static void philo_hit(u8 i)
     pcm_req = PCM_ANVIL;
     sfx_play(SFX_BONUS);
     fx_popup(x, y, pts, 1);
-    glow_set(ns, ns > 4 ? ns - 3 : 2); /* 賢者の石は小さい石でも光らせる */
+    glow_set(ns, ns > 4 ? ns - 3 : 2); /* 賢者の石は小さい石でも光らせ、輪も出す（育った石がどれか分かるように） */
+    if (ns >= 8)
+        shake_set(ns - 6);
     fx_sparkle(x, y, 3, 30);
     wake_area(x, y, r88[ns] + 4 * 256, 2);
 }
@@ -1091,7 +1259,7 @@ static void game_init(void)
         st[i] = 0;
     nord = 0;
     frame = 0;
-    danger = over = paused = hitstop = ph_t = glow_t = 0;
+    danger = over = paused = hitstop = ph_t = glow_t = ring_t = sh_t = g_shake_t = ch_t = ch_show = 0;
     pcm_req = 0xFF;
     g_score = 0;
     max_st = 5;
@@ -1257,6 +1425,12 @@ void game_main(void)
             }
             sfx_play(SFX_PAUSE);
         }
+        if (!paused) {
+            if (ch_t)
+                ch_t--;
+            if (ch_show && !--ch_show)
+                gband(10, 1, "            ");
+        }
         if (paused) {
             if (in_edge & IN_ESC) {
                 paused = 0;
@@ -1298,6 +1472,7 @@ void game_main(void)
         if (over)
             break;
     }
+    g_shake_t = 0;
     game_over_show();
     spr_clear();
     spr_flush();

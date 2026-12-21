@@ -160,9 +160,14 @@ u8 bgm_busy(void)
     return trk[6].live;
 }
 
+u8 g_sfx_tr;       /* 次の sfx_play だけ、効果音をこの半音数だけ上げる（連鎖。1 回で 0 に戻る） */
+static u8 sfx_tr; /* 鳴らしている効果音の上げ幅 */
+
 void sfx_play(u8 id)
 {
     __asm__("di");
+    sfx_tr = g_sfx_tr;
+    g_sfx_tr = 0;
     trk[5].p = sfx_tab[id];
     trk[5].loop = 0;
     trk[5].wait = 1;
@@ -209,7 +214,7 @@ static void tick(u8 ch)
                     psg_write(10, drum_vol);
 #endif
             } else {
-                u16 f = fnum_tab[b];
+                u16 f = fnum_tab[ch == 5 ? b + sfx_tr : b];
                 key_off(ch);
                 fm_write(0x10 + ch, (u8)f);
                 t->hi = (u8)(f >> 8) | 0x10;
