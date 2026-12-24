@@ -300,7 +300,7 @@ def theme_jewel():
         return stones.tarnish(s, g, v) if stones.has_tarnish(s) else g
     return dict(name='JEWEL', palette=stones.PALETTE, icon=stones.ICON, art=stones.art, tarnish=tarn,
                 levels=stones.TARN_LEVELS, tools=(stones.HAMMER, stones.CRUCIBLE, stones.PHILO, stones.SIEVE, stones.FLUTE), spark=(STAR, STAR2), bg_ink=stones.BG_INK,
-                pop_col=14, pop_suffix=0, spk_cols=(4, 11), pcm=(0, 1, 2, 3), over=('GAME OVER', ''),
+                heat_col=8, pop_col=14, pop_suffix=0, spk_cols=(4, 11), pcm=(0, 1, 2, 3), over=('GAME OVER', ''),
                 sfx=gen_music.SFX)
 
 
@@ -308,7 +308,7 @@ def theme_pr():
     import theme_pr as t
     return dict(name='MERGE MODE', palette=t.PALETTE, icon=t.ICON, art=t.art, tarnish=t.tarnish,
                 levels=t.TARN_LEVELS, tools=(t.REVERT, t.CLOSE_ALL, t.SQUASH, t.CLEANUP, t.BUMP), spark=(t.SPARK, t.SPARK2), bg_ink=t.BG_INK,
-                pop_col=t.GREEN, pop_suffix=ord('L'), spk_cols=(t.PURPLE, t.BLUE), pcm=(4, 5, 6, 3),
+                heat_col=t.DRED, pop_col=t.GREEN, pop_suffix=ord('L'), spk_cols=(t.PURPLE, t.BLUE), pcm=(4, 5, 6, 3),
                 over=('TOO MANY', 'OPEN PRS'), sfx=gen_music.SFX_PR)
 
 
@@ -328,7 +328,7 @@ def build_theme(th, mem):
         ('_palette', pal),                                            # 32: R#16 からの順（0RRR0BBB, 00000GGG）
         ('_stone_icon', ic),                                          # 24: 段階ごとに (本体, 枠)
         ('_theme_spk', sprite16(th['spark'][0]) + sprite16(th['spark'][1])),  # 64: 合体のエフェクト 2 コマ
-        ('_theme_par', [th['pop_col'], th['pop_suffix'], th['spk_cols'][0], th['spk_cols'][1], th['bg_ink'], 0, 0, 0]),
+        ('_theme_par', [th['pop_col'], th['pop_suffix'], th['spk_cols'][0], th['spk_cols'][1], th['bg_ink'], th['heat_col'], 0, 0]),
         ('_theme_pcm', list(th['pcm'])),                              # 4: PCM の番号の読み替え
         ('_theme_over', text_bytes(th['over'][0], 10) + text_bytes(th['over'][1], 10)),
         ('_theme_name', text_bytes(th['name'], 12)),

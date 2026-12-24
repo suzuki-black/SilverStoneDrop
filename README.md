@@ -78,6 +78,8 @@ engraved charms to a jewelled silver skull and, last, a silver dragon.
 - **NORMAL / EASY:** choose on the title screen. EASY brings tools more often (the hammer only once the stones are piled high) and adds two of its own: the **sieve** (once the box
   holds 12 stones) clears every stage 1–3 stone, and the **dragon flute** (while a stage 9 or bigger stone is in the box) raises the biggest stone below a
   dragon by one stage. Both are followed by the same 1.5 seconds of tidying up as the philosopher's stone. Each difficulty keeps its own ranking.
+- **Ceiling glow:** when settled stones come close to the dotted line, the line heats up and a red glow spreads down from it,
+  longer the closer they get.
 - **Two themes:** the silver jewels, and **MERGE MODE**, where the stones are pull requests. Small ones are black-and-white
   screens of code; then come version numbers (0.1, 0.2, 0.3), a release candidate, v1.0 and v2.0. The hammer becomes a revert,
   the crucible a bulk close of duplicates, the philosopher's stone a squash merge, the sieve a clean-up of small ones, the dragon flute a version bump, and stale pull requests turn grey. Colours, sounds, the title and the game-over text
@@ -239,6 +241,7 @@ names, logos or mascots. The icon on its large stones is the author's own.
 - **NORMAL と EASY:** タイトル画面で選びます。EASY では道具が早めに来て（金槌は石が高く積まれているときだけ）、EASY だけの道具も 2 つ出ます。**ふるい**（箱の石が 12 個以上のとき）は
   1〜3 段階目の石を全部消し、**竜の笛**（9 段階目以上の石が箱にあるとき）は竜以外でいちばん大きい石を 1 段階上げます。
   どちらも、そのあと 1.5 秒は賢者の石と同じように、点線より上に出た石を片付けます。ランキングは難易度ごとに分かれます。
+- **天井の光:** 止まった石が点線に近づくと、線が熱したように光り、赤い光が下へにじみます。近いほど長く伸びます。
 - **2 つのテーマ:** 銀と宝石の版と、石がプルリクエストになる **MERGE MODE**。小さい石は白黒のソースの画面、
   そこから版の数字（0.1・0.2・0.3）、リリース候補、v1.0、v2.0 へ。金槌は revert、るつぼは重複の一括クローズ、賢者の石は squash merge、ふるいは小さい PR の片付け、竜の笛は版の繰り上げになり、放置された PR は灰色になります。
   色・音・タイトル・ゲームオーバーの言葉がテーマで変わり、ルールと得点は同じです。テーマはタイトルから入る隠しのコンフィグ画面で替えます。

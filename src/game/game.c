@@ -380,6 +380,50 @@ static void glow_draw(void)
     }
 }
 
+/* 天井の光（docs/決定記録.md 2026-12-24）: 止まった石がデッドラインに近づくほど、ラインから下へ赤い光がにじむ。
+   heat は HEAT_T フレームごとに 1 ずつ近づき、光の長さはそれに 0〜2 行を足してゆっくり伸び縮みする（点滅はさせない）。
+   先へ行くほど弱く: 赤と暗い赤の網目 → 暗い赤の面 → 暗い赤の網目 → まばら。石はあとから描くので隠れない */
+#define HEAT_Y 18 /* 石の上端がこの行より上に来たら光り始める。1 行近づくごとに 1 行伸び、ラインに届くと 8 行 */
+#define HEAT_T 8
+static u8 heat, heat_t;
+static void heat_draw(void)
+{
+    u8 i, n, d = theme_par[5];
+    if (!paused && !(++heat_t & (HEAT_T - 1))) {
+        s16 top = HEAT_Y * 256;
+        for (i = 0; i < NMAX; i++)
+            if (st[i] && !(flg[i] & F_GRACE) && sy[i] - r88[st[i]] < top)
+                top = sy[i] - r88[st[i]];
+        if (top < DEAD_Y * 256)
+            top = DEAD_Y * 256;
+        i = (u8)((HEAT_Y * 256 + 255 - top) >> 8);
+        if (heat < i)
+            heat++;
+        else if (heat > i)
+            heat--;
+    }
+    if (!heat)
+        return;
+    n = (heat_t >> 4) & 3; /* 0・1・2・1 と 16 フレームずつ */
+    n = heat + (n == 3 ? 1 : n);
+    for (i = 0; i <= n; i++) { /* i = 0 はデッドラインの行 */
+        u8 y = DEAD_Y - 1 + i, k = n - i, c, keep = 0, v = d * 0x11, *p;
+        p = backbuf + (u16)(y >> 3) * 256 + (y & 7) + (BOX_L >> 1) * 8;
+        if (!i) { /* 点線のすき間を黄色くして、熱した線に見せる */
+            keep = 0xF0;
+            v = 14;
+        } else if (k >= 5) {
+            v = (y & 1) ? 0xF0 | d : (d << 4) | 15;
+        } else if (k < 3) {
+            keep = (y & 1) ? 0xF0 : 0x0F;
+            v &= ~keep;
+        }
+        for (c = 0; c < (BOX_R - BOX_L) / 2; c++, p += 8)
+            if (k || !(c & 1))
+                *p = (*p & keep) | v;
+    }
+}
+
 /* 光の輪（演出 ③、2026-12-20）: できた石の縁から、太さ 1 ブロックの輪が外へ広がって消える。中心と大きさは ① の光と同じ。
    石を描いたあとに描くので、まわりの石の上にも重なる。RING_T フレームで広がり切る。
    ring_row: 1 行の、中心から左右へ hi+1〜ho 離れたブロックを col で塗る（hi = 255 なら横一続き）。箱の内側に切り詰める */
@@ -503,6 +547,7 @@ static void draw(void)
 {
     u8 i;
     field_clear();
+    heat_draw();
     glow_draw();
     if (hold_st && hold_st < HAMMER) { /* 落とす位置の目安（点線） */
         u8 x = (u8)(hold_x >> 8);
@@ -1448,7 +1493,7 @@ static void game_init(void)
     next_st = rnd_stone();
     hold_x = (BOX_L + BOX_R) * 128;
     cool = 0;
-    hold_n = hold_out = wall_n = 0;
+    hold_n = hold_out = wall_n = heat = 0;
     pop_t[0] = pop_t[1] = 0;
     spk_t[0] = spk_t[1] = spk_t[2] = 0;
     auto_tx = 20;
