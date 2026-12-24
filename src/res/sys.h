@@ -121,6 +121,7 @@ void snd_silence(void);
 /* main.c */
 u8 rnd8(void);
 void rnd_seed(u16 s);
+void boom_run(u16 c, u16 pts); /* 対消滅の見せ場。c = 中心のブロック（POS）。終わると裏画面は空 */
 extern u32 g_score, g_last_score; /* 6 桁（999999 で止める） */
 extern u8 g_easy;       /* 難易度: 0 = NORMAL、1 = EASY（タイトルで選ぶ。docs/決定記録.md 2026-12-23） */
 extern u32 g_rank[2][5]; /* ランキング。難易度ごと（[g_easy]） */
@@ -130,5 +131,6 @@ extern u8 g_best;       /* 今回いちばん大きく育てた石の段階（1�
 /* ページ2 のモジュールの入口（src/game/modhead.s・src/title/modhead.s） */
 #define MOD_MAIN ((void (*)(void))0x8000)
 #define MOD_SUB ((void (*)(void))0x8003)
+#define MOD_BOOM ((void (*)(u16, u16))0x8006) /* 対消滅の見せ場（src/title/boomhead.s） */
 
 #endif

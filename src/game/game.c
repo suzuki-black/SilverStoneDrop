@@ -819,6 +819,9 @@ static void chain_merge(u8 i, u8 j)
     ch_t = CH_GAP;
 }
 
+static u16 boom; /* 0 でなければ、竜が 2 つ以上いっしょに消えた（入った点）。game_main が見せ場を流す。
+                    賢者の石で竜 1 つだけが消えたときは流さない（作者の指定 2026-12-25） */
+
 /* 合体の演出（指示書 6.5・9章）: ヒットストップ → 音 → 得点とキラキラ */
 static void fx_merge(u8 ns, s16 x, s16 y, u16 pts, u8 bonus)
 {
@@ -894,6 +897,7 @@ static void merge(u8 i, u8 j)
         pts = tarn_pts(stone_score[NSTAGE - 1] * 2, t);
         add_score(pts);
         fx_merge(NSTAGE, mx, my, pts, 1);
+        boom = pts;
         wake_area(mx, my, 12 * 256, 2);
         return;
     }
@@ -1195,6 +1199,8 @@ static void philo_hit(u8 i)
         pts += stone_score[NSTAGE - 1] * 2 * (n + 1);
         add_score(pts);
         fx_merge(NSTAGE, x, y, pts, 1);
+        if (n)
+            boom = pts;
         wake_area(x, y, 12 * 256, 2);
         return;
     }
@@ -1489,6 +1495,7 @@ static void game_init(void)
     nord = 0;
     frame = 0;
     danger = over = paused = hitstop = ph_t = glow_t = ring_t = sh_t = g_shake_t = ch_t = ch_show = 0;
+    boom = 0;
     pcm_req = 0xFF;
     g_score = 0;
     max_st = 5;
@@ -1678,6 +1685,16 @@ void game_main(void)
                 step(n); /* 遅れているときは残りをまとめて 1 回で進める */
                 n = 0;
             }
+        }
+        if (boom) { /* 対消滅の見せ場（src/title/boom.c）。裏画面には、消える前の竜がまだ描いてある */
+            band_score();
+            boom_run(POS(pop_bx, pop_by), boom);
+            boom = hitstop = 0;
+            pcm_req = 0xFF; /* 音と揺れは見せ場の中で済んでいる */
+            field_init();
+            in_prev = 0xFF; /* 見ているあいだに押したキーで石を落とさない */
+            sfx_play(SFX_BONUS);
+            wait_frame();
         }
         {
             u16 t0 = timer_now();

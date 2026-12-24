@@ -35,7 +35,7 @@ GAME_LD = -mr800 --no-std-crt0 --code-loc 0x8010 --data-loc 0xE240 -Wl-m -Wl-j
 
 RES_OBJ = $(B)/crt0.rel $(B)/sys.rel $(B)/main.rel $(B)/scr.rel $(B)/snd.rel $(B)/gfx_res.rel $(B)/music.rel $(B)/themesyms.rel
 GAME_OBJ = $(B)/modhead.rel $(B)/game.rel $(B)/fast.rel $(B)/phys.rel $(B)/gfx_game.rel $(B)/ressyms.rel
-TITLE_OBJ = $(B)/modhead.rel $(B)/title.rel $(B)/ressyms.rel
+TITLE_OBJ = $(B)/modhead.rel $(B)/boomhead.rel $(B)/title.rel $(B)/boom.rel $(B)/ressyms.rel
 HDR = src/res/sys.h $(B)/music.h
 
 .PHONY: all clean test test256 run release
@@ -78,6 +78,10 @@ $(B)/game.rel: src/game/game.c $(HDR)
 	$(CC) $(CFLAGS) -c -o $@ $<
 $(B)/title.rel: src/title/title.c $(HDR)
 	$(CC) $(CFLAGS) -c -o $@ $<
+$(B)/boom.rel: src/title/boom.c $(HDR)
+	$(CC) $(CFLAGS) -c -o $@ $<
+$(B)/boomhead.rel: src/title/boomhead.s | $(B)
+	$(AS) -g -o $@ $<
 
 # --- リンク
 $(B)/boot.ihx: $(B)/boot.rel

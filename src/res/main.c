@@ -27,6 +27,14 @@ u8 rnd8(void)
     return (u8)x;
 }
 
+/* 竜どうしの対消滅の見せ場（src/title/boom.c）。ゲームの途中でタイトルの区画に替えて流し、ゲームの区画に戻す */
+void boom_run(u16 c, u16 pts)
+{
+    seg2(SEG_TITLE);
+    MOD_BOOM(c, pts);
+    seg2(SEG_GAME);
+}
+
 static void rank_insert(u32 s)
 {
     u8 i, j;

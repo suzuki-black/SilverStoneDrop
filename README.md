@@ -81,6 +81,7 @@ engraved charms to a jewelled silver skull and, last, a silver dragon.
 - **Ceiling glow:** when settled stones come close to the dotted line, the line heats up and a red glow spreads down from it,
   longer the closer they get. In EASY, tools are sure to come while it glows (once five stones have come since the last one
   and the box holds ten).
+- **Two dragons:** when two silver dragons meet, the game stops for a full-screen show of light, colour and big letters.
 - **Two themes:** the silver jewels, and **MERGE MODE**, where the stones are pull requests. Small ones are black-and-white
   screens of code; then come version numbers (0.1, 0.2, 0.3), a release candidate, v1.0 and v2.0. The hammer becomes a revert,
   the crucible a bulk close of duplicates, the philosopher's stone a squash merge, the sieve a clean-up of small ones, the dragon flute a version bump, and stale pull requests turn grey. Colours, sounds, the title and the game-over text
@@ -244,6 +245,7 @@ names, logos or mascots. The icon on its large stones is the author's own.
   どちらも、そのあと 1.5 秒は賢者の石と同じように、点線より上に出た石を片付けます。ランキングは難易度ごとに分かれます。
 - **天井の光:** 止まった石が点線に近づくと、線が熱したように光り、赤い光が下へにじみます。近いほど長く伸びます。
   EASY では、光っているあいだは道具が必ず来ます（前の道具から石が 5 個来ていて、箱の石が 10 個以上のとき）。
+- **竜と竜:** 銀の竜が 2 つ出会うと、ゲームが止まって、画面いっぱいの光と色と大きな文字の見せ場になります。
 - **2 つのテーマ:** 銀と宝石の版と、石がプルリクエストになる **MERGE MODE**。小さい石は白黒のソースの画面、
   そこから版の数字（0.1・0.2・0.3）、リリース候補、v1.0、v2.0 へ。金槌は revert、るつぼは重複の一括クローズ、賢者の石は squash merge、ふるいは小さい PR の片付け、竜の笛は版の繰り上げになり、放置された PR は灰色になります。
   色・音・タイトル・ゲームオーバーの言葉がテーマで変わり、ルールと得点は同じです。テーマはタイトルから入る隠しのコンフィグ画面で替えます。
