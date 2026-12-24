@@ -122,7 +122,8 @@ void snd_silence(void);
 u8 rnd8(void);
 void rnd_seed(u16 s);
 extern u32 g_score, g_last_score; /* 6 桁（999999 で止める） */
-extern u32 g_rank[5];
+extern u8 g_easy;       /* 難易度: 0 = NORMAL、1 = EASY（タイトルで選ぶ。docs/決定記録.md 2026-12-23） */
+extern u32 g_rank[2][5]; /* ランキング。難易度ごと（[g_easy]） */
 extern u8 g_rank_new;   /* 今回の得点が入った順位（0〜4）、入らなければ 0xFF */
 extern u8 g_best;       /* 今回いちばん大きく育てた石の段階（1〜12） */
 

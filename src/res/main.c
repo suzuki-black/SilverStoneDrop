@@ -6,7 +6,8 @@
 #include "sys.h"
 
 u32 g_score, g_last_score;
-u32 g_rank[5];
+u8 g_easy;
+u32 g_rank[2][5];
 u8 g_rank_new;
 u8 g_best; /* 今回のゲームでいちばん大きく育てた石の段階（1〜12。結果の画面に出す） */
 static u16 rnd_s = 0xACE1;
@@ -29,12 +30,13 @@ u8 rnd8(void)
 static void rank_insert(u32 s)
 {
     u8 i, j;
+    u32 *r = g_rank[g_easy];
     g_rank_new = 0xFF;
     for (i = 0; i < 5; i++) {
-        if (s > g_rank[i]) {
+        if (s > r[i]) {
             for (j = 4; j > i; j--)
-                g_rank[j] = g_rank[j - 1];
-            g_rank[i] = s;
+                r[j] = r[j - 1];
+            r[i] = s;
             g_rank_new = i;
             return;
         }
@@ -49,10 +51,10 @@ void main(void)
     snd_init();
     vdp_split_on();
     g_snd_on = 1;
-    {   /* ランキングの初期値: 5 位 1000 点から 1000 点ずつ、1 位 5000 点（作者の指定 2026-12-18） */
+    {   /* ランキングの初期値: 5 位 1000 点から 1000 点ずつ、1 位 5000 点（作者の指定 2026-12-18）。難易度ごとに同じ値 */
         u8 i;
         for (i = 0; i < 5; i++)
-            g_rank[i] = (u32)(5 - i) * 1000;
+            g_rank[0][i] = g_rank[1][i] = (u32)(5 - i) * 1000;
     }
     for (;;) {
         seg2(SEG_TITLE);

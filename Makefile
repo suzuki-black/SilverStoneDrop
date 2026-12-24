@@ -28,6 +28,8 @@ CFLAGS = -mr800 --std-c11 -I$(B) --opt-code-speed $(EXTRA_CFLAGS)
 RES_LD = -mr800 --no-std-crt0 --code-loc 0x4010 --data-loc 0xC700 -Wl-m -Wl-j
 # ページ2 のモジュール: コードは 0x8000〜、変数は 0xD000〜
 MOD_LD = -mr800 --no-std-crt0 --code-loc 0x8010 --data-loc 0xD000 -Wl-m -Wl-j
+# ゲームの区画は 16KB ぎりぎりなので、コンパイラの探索を増やして短いコードを出させる（既定 3000。約 830 バイト縮む）
+$(B)/game.rel: CFLAGS += --max-allocs-per-node 10000
 # ゲームは 0xD000〜0xE23F を物理の配列（固定番地、src/game/phys.inc）に使うので、変数は 0xE240〜0xE3FF
 GAME_LD = -mr800 --no-std-crt0 --code-loc 0x8010 --data-loc 0xE240 -Wl-m -Wl-j
 

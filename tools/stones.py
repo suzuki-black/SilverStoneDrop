@@ -395,6 +395,26 @@ PHILO = [
     [None, None, 14, 14, None, None],
 ]
 
+# ふるい（EASY だけ。docs/決定記録.md 2026-12-23）。6×6。平たい銀の輪に網、下にこぼれる小石
+SIEVE = [
+    [2, 2, 2, 2, 2, 2],
+    [2, 11, 3, 11, 3, 2],
+    [2, 2, 2, 2, 2, 2],
+    [None, None, None, None, None, None],
+    [7, None, 7, None, 7, None],
+    [None, 7, None, 7, None, 7],
+]
+
+# 竜の笛（EASY だけ。docs/決定記録.md 2026-12-23）。6×6。穴の開いた桃色の斜めの笛と、白い音の粒
+FLUTE = [
+    [4, None, None, None, 13, 13],
+    [4, 4, None, 13, 6, 13],
+    [None, None, 13, 6, 13, None],
+    [None, 13, 6, 13, None, 4],
+    [13, 6, 13, None, 4, 4],
+    [13, 13, None, None, None, None],
+]
+
 
 def has_tarnish(stage):
     return any(c == S for row in art(stage) for c in row)

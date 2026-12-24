@@ -316,6 +316,24 @@ SQUASH = [
     [N, WHITE, WHITE, WHITE, N, N],
     [N, WHITE, WHITE, WHITE, N, N],
 ]
+# ふるいの代わり: 小さい PR の片付け（じょうごの印）。6×6
+CLEANUP = [
+    [BLUE, BLUE, BLUE, BLUE, BLUE, BLUE],
+    [BLUE, WHITE, WHITE, WHITE, WHITE, BLUE],
+    [N, BLUE, WHITE, WHITE, BLUE, N],
+    [N, N, BLUE, BLUE, N, N],
+    [N, N, BLUE, BLUE, N, N],
+    [N, N, BLUE, N, N, N],
+]
+# 竜の笛の代わり: 版を 1 つ上げる（上向きの二重の矢）。6×6
+BUMP = [
+    [N, N, GREEN, GREEN, N, N],
+    [N, GREEN, GREEN, GREEN, GREEN, N],
+    [GREEN, GREEN, N, N, GREEN, GREEN],
+    [N, N, WHITE, WHITE, N, N],
+    [N, WHITE, WHITE, WHITE, WHITE, N],
+    [WHITE, WHITE, N, N, WHITE, WHITE],
+]
 
 # 合体のエフェクト（スプライト 16×16 を 2 コマ）: 2 本の線が 1 本に合わさる印（紫）
 SPARK = [
@@ -384,6 +402,8 @@ def preview(path, scale=8):
     blit(REVERT, x0, 1)
     blit(CLOSE_ALL, x0 + 7, 1)
     blit(SQUASH, x0 + 14, 1)
+    blit(CLEANUP, x0 + 21, 1)
+    blit(BUMP, x0 + 28, 1)
     im.save(path)
 
 

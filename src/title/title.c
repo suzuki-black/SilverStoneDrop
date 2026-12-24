@@ -71,13 +71,20 @@ static void title_pic(void)
     }
 }
 
+/* 難易度（行 13 の右）と、その難易度のハイスコア（行 0） */
+static void diff_band(void)
+{
+    band_num(17, 0, g_rank[g_easy][0], 6);
+    band_text(19, 13, g_easy ? "<  EASY  >" : "< NORMAL >");
+}
+
 /* 帯の文字。タイトルでは画面を 3 つの SCREEN 1 の帯に分ける（g_split_sel = 1、sys.s の sp_title）:
-   行 0 ハイスコア、行 13（DROP の下）PUSH SPACE KEY、行 22（いちばん下）著作権表示。0x7F は ©（tools/gen_gfx.py） */
+   行 0 ハイスコア、行 13（DROP の下）PUSH SPACE KEY と難易度、行 22（いちばん下）著作権表示。0x7F は ©（tools/gen_gfx.py） */
 static void title_band(void)
 {
     band_clear();
     band_text(8, 0, "HI-SCORE");
-    band_num(17, 0, g_rank[0], 6);
+    diff_band();
     band_text(6, 22, "\x7f 2026 SUZUKI-BLACK");
     g_split_sel = 1;
 }
@@ -223,12 +230,17 @@ static void title_main(void)
         }
         bb_copy(pic);
         if ((t & 31) == 0) /* DROP の下の帯（行 13）で点滅 */
-            band_text(9, 13, (t & 32) ? "PUSH SPACE KEY" : "              ");
+            band_text(3, 13, (t & 32) ? "PUSH SPACE KEY" : "              ");
         present(t < 2 ? 2 : 1);
         /* 隠しコマンド（上上下下左右左右 B A。B と A はキーボードの B キー・A キー。作者の他の作品と同じ） */
         in = (input_read() & (IN_UP | IN_DOWN | IN_LEFT | IN_RIGHT | IN_A)) | key_ab();
         key = in & ~prev & (IN_UP | IN_DOWN | IN_LEFT | IN_RIGHT | K_A | K_B);
         prev = in;
+        if (key & (IN_LEFT | IN_RIGHT)) { /* 難易度。2 つなので、どちらのキーでも入れ替える（隠しコマンドは左右を 2 回ずつ押すので元に戻る） */
+            g_easy ^= 1;
+            diff_band();
+            sfx_play(SFX_PAUSE);
+        }
         if (key) {
             if (key == secret_cmd[kn])
                 kn++;
@@ -265,11 +277,12 @@ static void result_main(void)
     band_clear();
     band_text(1, 0, "YOUR SCORE");
     band_num(12, 0, g_last_score, 6);
+    band_text(22, 0, g_easy ? "EASY" : "NORMAL");
     bgm_play(BGM_RANK);
     in_prev = 0xFF;
     if (g_rank_new == 0xFF) { /* 5 位に入らなかった: 5 位まであと何点か（帯の 2 行目） */
         band_text(1, 1, "TO 5TH");
-        band_num(12, 1, g_rank[4] + 1 - g_last_score, 6);
+        band_num(12, 1, g_rank[g_easy][4] + 1 - g_last_score, 6);
         band_text(19, 1, "MORE");
     }
     for (t = 0; t < 600; t++) {
@@ -280,7 +293,7 @@ static void result_main(void)
         g_pen = 2;
         bb_text(30, out ? 4 : 6, "RANKING");
         for (i = 0; i < 5; i++) {
-            u32 v = g_rank[i];
+            u32 v = g_rank[g_easy][i];
             u8 k;
             for (k = 6; k; k--) {
                 num[k - 1] = (char)('0' + v % 10);

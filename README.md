@@ -75,9 +75,12 @@ engraved charms to a jewelled silver skull and, last, a silver dragon.
 - **Chains:** when a freshly merged stone merges again right away, it is a chain. Each step of a chain plays the merge sound
   a little higher and lights up a wider area. A 3-chain turns your NEXT into a hammer, a 4-chain into a philosopher's stone
   ("CHAIN BONUS!"). Chains do not change the score.
+- **NORMAL / EASY:** choose on the title screen. EASY brings tools more often (the hammer only once the stones are piled high) and adds two of its own: the **sieve** (once the box
+  holds 12 stones) clears every stage 1–3 stone, and the **dragon flute** (while a stage 9 or bigger stone is in the box) raises the biggest stone below a
+  dragon by one stage. Both are followed by the same 1.5 seconds of tidying up as the philosopher's stone. Each difficulty keeps its own ranking.
 - **Two themes:** the silver jewels, and **MERGE MODE**, where the stones are pull requests. Small ones are black-and-white
   screens of code; then come version numbers (0.1, 0.2, 0.3), a release candidate, v1.0 and v2.0. The hammer becomes a revert,
-  the crucible a bulk close of duplicates, the philosopher's stone a squash merge, and stale pull requests turn grey. Colours, sounds, the title and the game-over text
+  the crucible a bulk close of duplicates, the philosopher's stone a squash merge, the sieve a clean-up of small ones, the dragon flute a version bump, and stale pull requests turn grey. Colours, sounds, the title and the game-over text
   change with the theme; the rules and scores stay the same. Switch themes on a hidden config screen reached from the title.
 - **Sound test** on the same config screen: every song, every sound effect and the PCM sounds of the current theme.
 - **Background:** a quilted diamond lattice over the whole game screen, the score band and NEXT included, in a dark colour
@@ -108,8 +111,9 @@ Stones you drop are stages 1–5. Two stage-12 stones vanish together for 4096. 
 ### Controls
 | Input | Action |
 |-------|--------|
-| ← → (cursor / joystick) | Move the stone |
+| ← → (cursor / joystick) | Move the stone · NORMAL / EASY on the title screen |
 | Space / trigger A | Drop · start |
+| Move a tool out past either wall, then Space | Throw the tool away without using it (stones cannot leave the box) |
 | **F1** | Pause / resume (a software pause). Please don't use the turboR's own pause key |
 | ESC (while paused) | Give up |
 | ↑↑↓↓←→←→ B A on the title screen | Hidden config screen (THEME: silver / MERGE MODE; SOUND: sound test). ↑↓ choose, ←→ change, Space plays a sound, ESC returns |
@@ -232,8 +236,11 @@ names, logos or mascots. The icon on its large stones is the author's own.
   そのあと 1.5 秒のあいだ、もとから箱にあった石が点線より上に出たら消えるので、助けたせいでゲームオーバーにはなりません。
 - **連鎖:** 合体でできた石がすぐまた合体すると連鎖です。連鎖が続くほど合体の音が高くなり、光が広がります。
   3 連鎖で NEXT が金槌に、4 連鎖で賢者の石に替わります（「CHAIN BONUS!」）。連鎖で得点は変わりません。
+- **NORMAL と EASY:** タイトル画面で選びます。EASY では道具が早めに来て（金槌は石が高く積まれているときだけ）、EASY だけの道具も 2 つ出ます。**ふるい**（箱の石が 12 個以上のとき）は
+  1〜3 段階目の石を全部消し、**竜の笛**（9 段階目以上の石が箱にあるとき）は竜以外でいちばん大きい石を 1 段階上げます。
+  どちらも、そのあと 1.5 秒は賢者の石と同じように、点線より上に出た石を片付けます。ランキングは難易度ごとに分かれます。
 - **2 つのテーマ:** 銀と宝石の版と、石がプルリクエストになる **MERGE MODE**。小さい石は白黒のソースの画面、
-  そこから版の数字（0.1・0.2・0.3）、リリース候補、v1.0、v2.0 へ。金槌は revert、るつぼは重複の一括クローズ、賢者の石は squash merge になり、放置された PR は灰色になります。
+  そこから版の数字（0.1・0.2・0.3）、リリース候補、v1.0、v2.0 へ。金槌は revert、るつぼは重複の一括クローズ、賢者の石は squash merge、ふるいは小さい PR の片付け、竜の笛は版の繰り上げになり、放置された PR は灰色になります。
   色・音・タイトル・ゲームオーバーの言葉がテーマで変わり、ルールと得点は同じです。テーマはタイトルから入る隠しのコンフィグ画面で替えます。
 - **サウンドテスト:** 同じコンフィグ画面で、すべての曲・すべての効果音・いまのテーマの PCM を鳴らせます。
 - **背景:** ゲーム画面の全体（得点の帯と NEXT も）に、キルティングのような菱形の格子。石に使わない暗い色で描くので、石は見やすいままです。
@@ -262,8 +269,9 @@ names, logos or mascots. The icon on its large stones is the author's own.
 ### 操作
 | 入力 | 動作 |
 |------|------|
-| ← →（カーソル・ジョイスティック） | 石を動かす |
+| ← →（カーソル・ジョイスティック） | 石を動かす・タイトル画面で NORMAL / EASY を替える |
 | スペース・トリガ A | 落とす・開始 |
+| 道具を左右の壁の外へ出してスペース | 道具を使わずに捨てる（石は外へ出せない） |
 | **F1** | 一時停止・再開（ソフトウェアの一時停止）。turbo R 本体のポーズキーは使わないでください |
 | ESC（一時停止中） | やめる |
 | タイトルで ↑↑↓↓←→←→ B A | 隠しのコンフィグ画面（THEME: 銀 / MERGE MODE、SOUND: サウンドテスト）。↑↓ で選ぶ、←→ で替える、スペースで鳴らす、ESC で戻る |

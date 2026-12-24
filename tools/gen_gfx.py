@@ -188,6 +188,8 @@ FONT = {
 # 帯（SCREEN 1）の文字。太い縦線の、ずんぐりした形（作者の頼み 2026-12-05）。
 # 既存のフォントの写しではなく、ここで描いたもの。書いていない文字は BIOS のフォントのまま。
 BANDFONT = {
+    '<': ['....##', '...##.', '..##..', '.##...', '..##..', '...##.', '....##'],
+    '>': ['##....', '.##...', '..##..', '...##.', '..##..', '.##...', '##....'],
 'A': ['..##..', '.####.', '##..##', '##..##', '######', '##..##', '##..##'],
 'B': ['#####.', '##..##', '##..##', '#####.', '##..##', '##..##', '#####.'],
 'C': ['.####.', '##..##', '##....', '##....', '##....', '##..##', '.####.'],
@@ -297,7 +299,7 @@ def theme_jewel():
     def tarn(s, g, v):
         return stones.tarnish(s, g, v) if stones.has_tarnish(s) else g
     return dict(name='JEWEL', palette=stones.PALETTE, icon=stones.ICON, art=stones.art, tarnish=tarn,
-                levels=stones.TARN_LEVELS, tools=(stones.HAMMER, stones.CRUCIBLE, stones.PHILO), spark=(STAR, STAR2), bg_ink=stones.BG_INK,
+                levels=stones.TARN_LEVELS, tools=(stones.HAMMER, stones.CRUCIBLE, stones.PHILO, stones.SIEVE, stones.FLUTE), spark=(STAR, STAR2), bg_ink=stones.BG_INK,
                 pop_col=14, pop_suffix=0, spk_cols=(4, 11), pcm=(0, 1, 2, 3), over=('GAME OVER', ''),
                 sfx=gen_music.SFX)
 
@@ -305,7 +307,7 @@ def theme_jewel():
 def theme_pr():
     import theme_pr as t
     return dict(name='MERGE MODE', palette=t.PALETTE, icon=t.ICON, art=t.art, tarnish=t.tarnish,
-                levels=t.TARN_LEVELS, tools=(t.REVERT, t.CLOSE_ALL, t.SQUASH), spark=(t.SPARK, t.SPARK2), bg_ink=t.BG_INK,
+                levels=t.TARN_LEVELS, tools=(t.REVERT, t.CLOSE_ALL, t.SQUASH, t.CLEANUP, t.BUMP), spark=(t.SPARK, t.SPARK2), bg_ink=t.BG_INK,
                 pop_col=t.GREEN, pop_suffix=ord('L'), spk_cols=(t.PURPLE, t.BLUE), pcm=(4, 5, 6, 3),
                 over=('TOO MANY', 'OPEN PRS'), sfx=gen_music.SFX_PR)
 
@@ -360,8 +362,7 @@ def build_theme(th, mem):
             blobs[data] = 'sfx_%s' % k.lower()
             order.append(data)
         sfx_lab.append(blobs[data])
-    fixed += [('_stone_gfx', ('ptr', labels)), ('_hammer_gfx', ('ptr', tools_lab[0:2])),
-              ('_crucible_gfx', ('ptr', tools_lab[2:4])), ('_philo_gfx', ('ptr', tools_lab[4:6])),
+    fixed += [('_stone_gfx', ('ptr', labels)), ('_tool_gfx', ('ptr', tools_lab)),  # game.c の HAMMER〜FLUTE の順に 2 コマずつ
               ('_sfx_tab', ('ptr', sfx_lab))]
     # 番地を割り当てる: 固定部分は B の頭から。中身は B の残り → A の順に、入るところへ
     regions = [[mem['THEME_B'], mem['THEME_B_SIZE'], 0], [mem['THEME_A'], mem['THEME_A_SIZE'], 0]]
