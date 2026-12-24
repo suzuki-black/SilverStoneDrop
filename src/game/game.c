@@ -1010,33 +1010,37 @@ static u8 has_big(void) /* FLUTE_S 段階目以上の石が箱にあるか */
    石が PHILO_N 個以上なら、さらに金槌と同じ 1/8 で賢者の石（作者の指定 2026-12-19。はじめは 1/64）。
    EASY ではさらに、石が SIEVE_N 個以上なら 1/8 でふるい、FLUTE_S 段階目以上の石があれば 1/8 で竜の笛（2026-12-23）。
    道具は間隔の枠を分け合うので、種類を足しただけでは賢者の石が減ってかえって難しくなる。EASY は間隔も短い（TOOL_GAP_E）。
+   EASY で天井の光が出ているあいだは、間隔さえあいていれば必ず道具が来る（引き直す。るつぼには条件が無いので必ず抜ける。2026-12-25）。
    NORMAL の出方は EASY を足す前とまったく同じ */
 static u8 pick_next(void)
 {
     if (g_nstones >= 10 && since_hm >= (g_easy ? TOOL_GAP_E : TOOL_GAP)) {
-        u8 r = rnd8(), k = 0;
-        switch (r & 7) {
-        case 0:
-            if (piled())
-                k = HAMMER;
-            break;
-        case 1:
-            if ((r & 31) == 1)
-                k = CRUCIBLE;
-            break;
-        case 2:
-            if (g_easy && has_big())
-                k = FLUTE;
-            break;
-        case 4:
-            if (g_nstones >= PHILO_N)
-                k = PHILO;
-            break;
-        case 6:
-            if (g_easy && g_nstones >= SIEVE_N)
-                k = SIEVE;
-            break;
-        }
+        u8 r, k = 0;
+        do {
+            r = rnd8();
+            switch (r & 7) {
+            case 0:
+                if (piled())
+                    k = HAMMER;
+                break;
+            case 1:
+                if ((r & 31) == 1)
+                    k = CRUCIBLE;
+                break;
+            case 2:
+                if (g_easy && has_big())
+                    k = FLUTE;
+                break;
+            case 4:
+                if (g_nstones >= PHILO_N)
+                    k = PHILO;
+                break;
+            case 6:
+                if (g_easy && g_nstones >= SIEVE_N)
+                    k = SIEVE;
+                break;
+            }
+        } while (!k && g_easy && heat);
         if (k) {
             since_hm = 0;
             return k;
