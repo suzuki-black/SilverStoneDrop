@@ -15,7 +15,7 @@ engraved charms to a jewelled silver skull and, last, a silver dragon.
 
 <table>
   <tr>
-    <td><img src="docs/media/play.png" width="320" alt="Silver theme"><br><sub><b>SILVER</b> — stones and silverwork / 石と銀細工</sub></td>
+    <td><img src="docs/media/play.png" width="320" alt="Silver theme"><br><sub><b>SILVER</b> — the ceiling glows as the stones pile up / 積み上がると天井が光る</sub></td>
     <td><img src="docs/media/title_merge.png" width="320" alt="MERGE MODE title"><br><sub><b>MERGE MODE</b> — the hidden theme / 隠しのテーマ</sub></td>
   </tr>
   <tr>
@@ -24,7 +24,11 @@ engraved charms to a jewelled silver skull and, last, a silver dragon.
   </tr>
   <tr>
     <td><img src="docs/media/select.png" width="320" alt="Choosing the music"><br><sub><b>MUSIC</b> — choose one of five songs / 5 曲から選ぶ</sub></td>
-    <td><img src="docs/media/ranking.png" width="320" alt="Ranking"><br><sub><b>RANKING</b> — the gap to 5th and your best stone / 5 位までの差と育てた石</sub></td>
+    <td><img src="docs/media/ranking.png" width="320" alt="Ranking"><br><sub><b>RANKING</b> — enter a name of up to three letters / 名前は 3 文字まで</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/media/twin_dragons.png" width="320" alt="Two dragons vanish"><br><sub><b>TWIN DRAGONS!</b> — two dragons vanish together / 竜が 2 つそろうと</sub></td>
+    <td><img src="docs/media/all_shipped.png" width="320" alt="Two v2.0 releases vanish in MERGE MODE"><br><sub><b>ALL SHIPPED!</b> — the same in MERGE MODE / MERGE MODE では</sub></td>
   </tr>
 </table>
 
