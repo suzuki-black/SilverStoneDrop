@@ -193,7 +193,7 @@ added to make it more than a copy of that genre.
 ### Credits
 - **Original Concept / Direction:** suzuki-black
 - **Program / Graphics / Music:** Claude Code (Anthropic Claude) — all music is original
-- **Title pictures:** drawn by an image-generation AI at the author's request, fitted to SCREEN 12 by `tools/prep_title.py`
+- **Title pictures:** Microsoft Copilot (fitted to SCREEN 12 by `tools/prep_title.py`)
 - **Voices:** [Flite](http://www.festvox.org/flite/) (Carnegie Mellon University), `rms` voice
 
 ### License
@@ -356,7 +356,7 @@ docs/          開発ノート。media/ はこの README の画面写真
 ### クレジット
 - **原案・監督:** suzuki-black
 - **プログラム・グラフィック・音楽:** Claude Code (Anthropic Claude)。曲はすべてオリジナル
-- **タイトルの絵:** 作者の頼みで画像生成 AI が描いたもの。`tools/prep_title.py` で SCREEN 12 に合わせています
+- **タイトルの絵:** Microsoft Copilot（`tools/prep_title.py` で SCREEN 12 に合わせています）
 - **声:** [Flite](http://www.festvox.org/flite/)（Carnegie Mellon University）の `rms` の声
 
 ### ライセンス
