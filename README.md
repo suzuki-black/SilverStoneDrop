@@ -56,7 +56,9 @@ engraved charms to a jewelled silver skull and, last, a silver dragon.
 - **Screen:** the top 16 lines are the score band in SCREEN 1; the rest is the play field, NEXT and the evolution chart
   in SCREEN 3, split by a line interrupt. The title adds a band of SCREEN 12 (YJK) for the picture.
 - **Structure:** title → choose the music → play until the box overflows (a stone stays above the dotted line for 2.5 seconds)
-  → top-5 ranking → back to the title. The ranking starts at 5,000 / 4,000 / 3,000 / 2,000 / 1,000. If you miss the top 5,
+  → top-5 ranking → back to the title. The ranking starts at 5,000 / 4,000 / 3,000 / 2,000 / 1,000. In the top 5 you enter
+  a name of up to three letters (kept, like the scores, until the power goes off). Leave the title screen alone
+  for 20 seconds and the ranking comes up there too. If you miss the top 5,
   it shows your score, how many more points the 5th place needs, and the biggest stone you made.
 
 ### Features
@@ -120,6 +122,7 @@ Stones you drop are stages 1–5. Two stage-12 stones vanish together for 4096. 
 | Move a tool out past either wall, then Space | Throw the tool away without using it (stones cannot leave the box) |
 | **F1** | Pause / resume (a software pause). Please don't use the turboR's own pause key |
 | ESC (while paused) | Give up |
+| Name entry: ← → / Space / ESC or trigger B | Change the letter / set it (a blank ends the name) / go back one letter |
 | ↑↑↓↓←→←→ B A on the title screen | Hidden config screen (THEME: silver / MERGE MODE; SOUND: sound test). ↑↓ choose, ←→ change, Space plays a sound, ESC returns |
 
 ### Requirements
@@ -224,7 +227,8 @@ names, logos or mascots. The icon on its large stones is the author's own.
 - **画面:** 上 16 ラインが SCREEN 1 の得点の帯、残りが SCREEN 3 の箱・NEXT・進化表。走査線割込みで分けています。
   タイトルは、絵の帯だけ SCREEN 12（YJK）にしています。
 - **構成:** タイトル → 曲を選ぶ → 箱があふれる（点線より上に石が 2.5 秒とどまる）までプレイ → 5 位までのランキング → タイトルへ。
-  ランキングの初期値は 5000・4000・3000・2000・1000 点。5 位に入らなかったときは、自分の点と、5 位まであと何点かと、
+  ランキングの初期値は 5000・4000・3000・2000・1000 点。5 位までに入ると、英字 3 文字までの名前を入れます
+  （得点と同じく、電源を切るまで残ります）。タイトルで 20 秒待っても、ランキングが出ます。5 位に入らなかったときは、自分の点と、5 位まであと何点かと、
   いちばん大きく育てた石を出します。
 
 ### 特徴
@@ -281,6 +285,7 @@ names, logos or mascots. The icon on its large stones is the author's own.
 | 道具を左右の壁の外へ出してスペース | 道具を使わずに捨てる（石は外へ出せない） |
 | **F1** | 一時停止・再開（ソフトウェアの一時停止）。turbo R 本体のポーズキーは使わないでください |
 | ESC（一時停止中） | やめる |
+| 名前入れ: ← → ／ スペース ／ ESC・トリガ B | 文字を替える ／ 決める（空きを決めると終わり） ／ 1 文字戻る |
 | タイトルで ↑↑↓↓←→←→ B A | 隠しのコンフィグ画面（THEME: 銀 / MERGE MODE、SOUND: サウンドテスト）。↑↓ で選ぶ、←→ で替える、スペースで鳴らす、ESC で戻る |
 
 ### 動作環境

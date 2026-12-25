@@ -9,6 +9,8 @@ u32 g_score, g_last_score;
 u8 g_easy;
 u32 g_rank[2][5];
 u8 g_rank_new;
+char g_rank_name[2][5][3];
+char g_name[3];
 u8 g_best; /* 今回のゲームでいちばん大きく育てた石の段階（1〜12。結果の画面に出す） */
 static u16 rnd_s = 0xACE1;
 
@@ -59,10 +61,14 @@ void main(void)
     snd_init();
     vdp_split_on();
     g_snd_on = 1;
-    {   /* ランキングの初期値: 5 位 1000 点から 1000 点ずつ、1 位 5000 点（作者の指定 2026-12-18）。難易度ごとに同じ値 */
+    {   /* ランキングの初期値: 5 位 1000 点から 1000 点ずつ、1 位 5000 点（作者の指定 2026-12-18）。難易度ごとに同じ値。
+           名前は MSX にまつわる 3 文字（同 2026-12-25） */
+        static const char nm[] = "MSXVDPPSGDOSROM";
         u8 i;
         for (i = 0; i < 5; i++)
             g_rank[0][i] = g_rank[1][i] = (u32)(5 - i) * 1000;
+        for (i = 0; i < 15; i++)
+            g_rank_name[0][0][i] = g_rank_name[1][0][i] = nm[i];
     }
     for (;;) {
         seg2(SEG_TITLE);

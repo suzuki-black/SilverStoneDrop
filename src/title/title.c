@@ -212,10 +212,14 @@ static void config_main(void)
     }
 }
 
+#define RANK_WAIT 1200 /* この間（20 秒）何も押さなければランキングを出す */
+static void rank_view(void);
+
 static void title_main(void)
 {
     static const u8 secret_cmd[10] = {IN_UP, IN_UP, IN_DOWN, IN_DOWN, IN_LEFT, IN_RIGHT, IN_LEFT, IN_RIGHT, K_B, K_A};
     u16 t;
+    u16 idle = 0;
     u8 kn = 0, prev = 0xFF, voiced = 0;
     title_pic();
     title_band();
@@ -236,6 +240,19 @@ static void title_main(void)
         in = (input_read() & (IN_UP | IN_DOWN | IN_LEFT | IN_RIGHT | IN_A)) | key_ab();
         key = in & ~prev & (IN_UP | IN_DOWN | IN_LEFT | IN_RIGHT | K_A | K_B);
         prev = in;
+        if (in)
+            idle = 0;
+        else if (++idle == RANK_WAIT) {
+            g_split_sel = 0;
+            rank_view(); /* タイトルの曲はそのまま流しておく */
+            title_pic();
+            title_band();
+            idle = 0;
+            kn = 0;
+            prev = in_prev = 0xFF; /* 戻るために押したキーで始めない */
+            t = 0xFFFF; /* 次は t = 0（画面を全部送り直す） */
+            continue;
+        }
         if (key & (IN_LEFT | IN_RIGHT)) { /* 難易度。2 つなので、どちらのキーでも入れ替える（隠しコマンドは左右を 2 回ずつ押すので元に戻る） */
             g_easy ^= 1;
             diff_band();
@@ -268,62 +285,223 @@ static void title_main(void)
     band_clear();
 }
 
+/* 6 桁の点を描く */
+static void score_text(u8 x, u8 y, u32 v)
+{
+    static char num[7];
+    u8 k;
+    for (k = 6; k; k--) {
+        num[k - 1] = (char)('0' + v % 10);
+        v /= 10;
+    }
+    bb_text(x, y, num);
+}
+
+/* 名前入れ（docs/決定記録.md 2026-12-25）: 表の自分の行に、3 文字までの英字を入れる。左右で文字を替え、スペースで決める。
+   文字の並びは 空き・A〜Z の輪で、空きを決めるとそこで終わる（1 文字目なら名前なし）。ESC・B ボタンで 1 文字戻る。
+   はじめに出す文字は前に入れた名前（g_name）で、同じ名前ならスペースを押すだけで済む */
+#define NAME_X 27
+#define NAME_IDLE 3600 /* この間（1 分）何も押さなければ、決めたところまでで終わる */
+static u8 nm_pos, nm_hold; /* いま入れている文字（3 = 入れていない）、左右を押し続けているフレーム数 */
+static char nm_c;          /* いま選んでいる文字（0 = 空き） */
+static u16 nm_idle;
+
+static void name_help(void)
+{
+    band_text(1, 1, nm_c ? "< >:LETTER SPACE:OK  ESC:BACK" : "< >:LETTER SPACE:END ESC:BACK");
+}
+
+static void name_start(void)
+{
+    u8 i, k;
+    char(*nm)[3] = g_rank_name[g_easy];
+    for (i = 4; i > g_rank_new; i--) /* 点は rank_insert（main.c）がずらしてある。名前も同じだけ下げる */
+        for (k = 0; k < 3; k++)
+            nm[i][k] = nm[i - 1][k];
+    for (k = 0; k < 3; k++)
+        nm[g_rank_new][k] = 0;
+    nm_pos = 0;
+    nm_c = g_name[0] ? g_name[0] : 'A';
+    name_help();
+}
+
+static void name_end(void)
+{
+    u8 k;
+    char *nm = g_rank_name[g_easy][g_rank_new];
+    if (nm[0]) /* 名前なしで終えたときは、前の名前を残す */
+        for (k = 0; k < 3; k++)
+            g_name[k] = nm[k];
+    nm_pos = 3;
+    sfx_play(SFX_START);
+    band_text(1, 1, "                              ");
+}
+
+/* 1 回分（前の回から n フレーム）。入れ終わったら 1 */
+static u8 name_step(u8 n)
+{
+    u8 in = input_read(), e = in & ~in_prev;
+    char *nm = g_rank_name[g_easy][g_rank_new];
+    in_prev = in;
+    if (in)
+        nm_idle = 0;
+    else if ((nm_idle += n) >= NAME_IDLE) {
+        name_end();
+        return 1;
+    }
+    if (in & (IN_LEFT | IN_RIGHT)) {
+        nm_hold += n;
+        if (e & (IN_LEFT | IN_RIGHT))
+            nm_hold = 0;
+        if (!nm_hold || nm_hold >= 24) { /* 押し続けると、0.4 秒あとから 6 フレームごと */
+            if (nm_hold)
+                nm_hold = 18;
+            if (in & IN_LEFT)
+                nm_c = nm_c == 'A' ? 0 : (nm_c ? nm_c - 1 : 'Z');
+            else
+                nm_c = nm_c == 'Z' ? 0 : (nm_c ? nm_c + 1 : 'A');
+            sfx_play(SFX_PAUSE);
+            name_help();
+        }
+    }
+    if ((e & (IN_ESC | IN_B)) && nm_pos) {
+        nm_pos--;
+        nm_c = nm[nm_pos];
+        nm[nm_pos] = 0;
+        sfx_play(SFX_DROP);
+        name_help();
+    } else if (e & IN_A) {
+        nm[nm_pos] = nm_c;
+        if (!nm_c || ++nm_pos == 3) {
+            name_end();
+            return 1;
+        }
+        nm_c = g_name[nm_pos] ? g_name[nm_pos] : (g_name[0] ? 0 : 'A'); /* 前の名前が短ければ、続きは空き */
+        sfx_play(SFX_DROP);
+        name_help();
+    }
+    return 0;
+}
+
+/* i 位の名前。名前なしは --- */
+static void name_text(u8 i, u8 y, u16 t)
+{
+    char b[4];
+    u8 k;
+    const char *nm = g_rank_name[g_easy][i];
+    for (k = 0; k < 3; k++)
+        b[k] = nm[k] ? nm[k] : ' ';
+    b[3] = 0;
+    if (i == g_rank_new && nm_pos < 3) {
+        b[nm_pos] = (nm_c && !(t & 16)) ? nm_c : ' ';
+        for (k = nm_pos; k < 3; k++) { /* まだ決めていない所に下線。いま入れている所は明るく */
+            g_pen = k == nm_pos ? 15 : 3;
+            bb_rect(NAME_X + k * 4, y + 5, 3, 1);
+        }
+        g_pen = 14;
+    } else if (!nm[0]) {
+        b[0] = b[1] = b[2] = '-';
+    }
+    bb_text(NAME_X, y, b);
+}
+
+/* 表の 5 行。me の行（自分）は黄色にし、入れ終わったら点滅させる。0xFF なら自分の行なし */
+static void rank_rows(u8 y, u8 dy, u8 me, u16 t)
+{
+    static const char *const ord[5] = {"1", "2", "3", "4", "5"};
+    u8 i;
+    g_pen = 2;
+    bb_text(28, y - 8 + (dy == 6), "RANKING"); /* 詰めた表（dy = 6）では 7 行上、ふつうは 8 行上 */
+    for (i = 0; i < 5; i++, y += dy) {
+        if (i == me && nm_pos == 3 && (t & 32))
+            continue;
+        g_pen = i == me ? 14 : (i == 0 ? 11 : 3);
+        bb_text(21, y, ord[i]);
+        name_text(i, y, t);
+        score_text(40, y, g_rank[g_easy][i]);
+    }
+}
+
+/* タイトルで何も押さずに待つと出るランキング（docs/決定記録.md 2026-12-25）。選んでいる難易度の表を約 10 秒出す。何か押せばすぐ戻る */
+static void rank_view(void)
+{
+    u16 t = 0;
+    u8 n, full = 2, prev = 0xFF, in;
+    band_clear();
+    band_text(1, 0, "HIGH SCORES");
+    band_text(22, 0, g_easy ? "EASY" : "NORMAL");
+    nm_pos = 3;
+    bb_fill(0);
+    rank_rows(14, 7, 0xFF, 0);
+    stone_at(12, 0, 22);
+    while (t < 600) {
+        n = wait_frame();
+        t += n > 4 ? 4 : n;
+        present(full ? 2 : 1);
+        if (full)
+            full--;
+        in = input_read();
+        if (in & ~prev)
+            break;
+        prev = in;
+    }
+    band_clear();
+}
+
 static void result_main(void)
 {
-    static const char *const ord[5] = {"1ST", "2ND", "3RD", "4TH", "5TH"};
-    static char num[7];
-    u16 t;
-    u8 i;
+    u16 t = 0; /* 垂直帰線の数で数える（描く速さによらない） */
+    u8 n, full = 2;
     band_clear();
     band_text(1, 0, "YOUR SCORE");
     band_num(12, 0, g_last_score, 6);
     band_text(22, 0, g_easy ? "EASY" : "NORMAL");
     bgm_play(BGM_RANK);
     in_prev = 0xFF;
+    nm_pos = 3;
     if (g_rank_new == 0xFF) { /* 5 位に入らなかった: 5 位まであと何点か（帯の 2 行目） */
         band_text(1, 1, "TO 5TH");
         band_num(12, 1, g_rank[g_easy][4] + 1 - g_last_score, 6);
         band_text(19, 1, "MORE");
+    } else {
+        name_start();
     }
-    for (t = 0; t < 600; t++) {
+    while (t < 2000) { /* 33 秒でタイトルへ */
         u8 out = g_rank_new == 0xFF, y0 = out ? 11 : 14, dy = out ? 6 : 7;
-        wait_frame();
-        g_pen = 0;
-        bb_rect(0, 0, 64, 48);
-        g_pen = 2;
-        bb_text(30, out ? 4 : 6, "RANKING");
-        for (i = 0; i < 5; i++) {
-            u32 v = g_rank[g_easy][i];
-            u8 k;
-            for (k = 6; k; k--) {
-                num[k - 1] = (char)('0' + v % 10);
-                v /= 10;
-            }
-            num[6] = 0;
-            if (i == g_rank_new && (t & 16))
-                continue;
-            g_pen = i == g_rank_new ? 14 : (i == 0 ? 11 : 3);
-            bb_text(26, y0 + i * dy, ord[i]);
-            bb_text(40, y0 + i * dy, num);
-        }
+        n = wait_frame();
+        if (n > 4)
+            n = 4;
+        t += n;
+        bb_fill(0);
+        rank_rows(y0, dy, g_rank_new, t);
         if (out) {
             /* 自分の点を表の下に、左にはいちばん大きく育てた石（作者の指定 2026-12-18） */
-            u32 v = g_last_score;
-            u8 k, b = g_best ? g_best : 1, d = stone_diam[b - 1];
-            for (k = 6; k; k--) {
-                num[k - 1] = (char)('0' + v % 10);
-                v /= 10;
-            }
+            u8 b = g_best ? g_best : 1, d = stone_diam[b - 1];
             g_pen = 14;
-            bb_text(26, 42, "YOU");
-            bb_text(40, 42, num);
-            stone_at(b, 12 - (d >> 1), 41 - d);
+            bb_text(NAME_X, 42, "YOU");
+            score_text(40, 42, g_last_score);
+            stone_at(b, 10 - (d >> 1), 41 - d);
             g_pen = 3;
-            bb_text(4, 43, "BEST");
+            bb_text(2, 43, "BEST");
         } else {
-            stone_at(12, 2, 22);
+            stone_at(12, 0, 22);
         }
-        present(t < 2 ? 2 : 1);
+        present(full ? 2 : 1);
+        if (full)
+            full--;
+        if (nm_pos < 3) {
+            if (t < 30) { /* ゲームオーバーから押し続けたスペースで決めてしまわない */
+                in_prev = 0xFF;
+                continue;
+            }
+            if (name_step(n)) {
+                t = 0;
+                continue;
+            }
+            if (t >= 512) /* 入れているあいだは、時間切れでタイトルへ戻らない */
+                t -= 448;
+            continue;
+        }
         if (t > 30 && pressed())
             break;
     }

@@ -125,6 +125,8 @@ void boom_run(u16 c, u16 pts); /* 対消滅の見せ場。c = 中心のブロッ
 extern u32 g_score, g_last_score; /* 6 桁（999999 で止める） */
 extern u8 g_easy;       /* 難易度: 0 = NORMAL、1 = EASY（タイトルで選ぶ。docs/決定記録.md 2026-12-23） */
 extern u32 g_rank[2][5]; /* ランキング。難易度ごと（[g_easy]） */
+extern char g_rank_name[2][5][3]; /* ランキングの名前。3 文字まで、残りは 0（全部 0 なら名前なし）。src/title/title.c が書く */
+extern char g_name[3];  /* 前に入れた名前。次の名前入れの最初に出す */
 extern u8 g_rank_new;   /* 今回の得点が入った順位（0〜4）、入らなければ 0xFF */
 extern u8 g_best;       /* 今回いちばん大きく育てた石の段階（1〜12） */
 
