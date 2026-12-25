@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-26
+
+難易度 EASY と新しい道具 2 つ、合体・天井・対消滅の演出、ランキングの名前入れを足した版。
+
 ### Added
 - 合体の演出: 5 段階目以上の石ができたとき、その石のまわりの背景の格子が一瞬光る。大きい石ほど広く光る。
 - 合体の演出: 8 段階目以上の石ができたとき、箱とパネルが縦に揺れる。大きい石ほど強く揺れる。
@@ -61,6 +65,7 @@
 - F1 でソフトウェアの一時停止、一時停止中の ESC でやめる。上位 5 つの得点のランキング（電源を切ると消える）。
 - `make test`（RAM 512KB の機械）と `make test256`（増設していない RAM 256KB の機械）の openMSX の自動プレイ試験。
 
-[Unreleased]: https://github.com/suzuki-black/SilverStoneDrop/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/suzuki-black/SilverStoneDrop/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/suzuki-black/SilverStoneDrop/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/suzuki-black/SilverStoneDrop/compare/v0.0.1...v0.1.0
 [0.0.1]: https://github.com/suzuki-black/SilverStoneDrop/releases/tag/v0.0.1
